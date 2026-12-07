@@ -1,0 +1,117 @@
+tep 1: Seed Data in MySQL Source
+Connect to your MySQL database using your preferred client (or CloudShell) using the MySQLHost output endpoint:
+
+User: admin | Password: LabPassword123! | Database: inventory
+
+Run the following setup script to create the table and seed 10 rows:
+
+SQL
+CREATE TABLE items (
+    id INT PRIMARY KEY AUTO_INCREMENT,
+    name VARCHAR(100) NOT NULL,
+    quantity INT NOT NULL
+);
+
+INSERT INTO items (name, quantity) VALUES 
+('Laptop', 15), ('Mouse', 50), ('Keyboard', 30), ('Monitor', 20), ('Headphones', 40),
+('Webcam', 25), ('USB Drive', 100), ('Desk Mat', 35), ('Chair', 10), ('Cable', 75);
+Step 2: Create DMS Endpoints via Console
+Open the AWS DMS Console -> Endpoints -> Create endpoint.
+
+Source Endpoint Configuration:
+
+Endpoint type: Source database
+
+Identifier: dms-lab-mysql-source
+
+Engine: MySQL
+
+Access mode: Provide access information manually
+
+Server name: Paste your MySQLHost output
+
+Port: 3306 | User: admin | Password: LabPassword123! | Database: inventory
+
+Click Create endpoint.
+
+Target Endpoint Configuration:
+
+Endpoint type: Target database
+
+Identifier: dms-lab-postgres-target
+
+Engine: PostgreSQL
+
+Access mode: Provide access information manually
+
+Server name: Paste your PostgreSQLHost output
+
+Port: 5432 | User: postgres | Password: LabPassword123! | Database: postgres
+
+SSL mode: Select prefer (vital to bypass PostgreSQL host-based authentication rejections).
+
+Click Create endpoint.
+
+Test Connections: Select each endpoint, click Actions -> Test connection, select dms-lab-instance, and ensure both display Successful.
+
+Step 3: Create and Run the Migration Task
+Go to Migrate or replicate -> Tasks -> Create task.
+
+Task Configuration:
+
+Task identifier: mysql-to-postgres-task
+
+Replication instance: dms-lab-instance
+
+Source endpoint: dms-lab-mysql-source
+
+Target endpoint: dms-lab-postgres-target
+
+Migration type: Migrate existing data and replicate ongoing changes (Full load + CDC)
+
+Task Settings:
+
+Data validation: Turn off (Do not validate data)
+
+Table Mappings:
+
+Click Add selection rule
+
+Schema name: inventory
+
+Table name: items
+
+Action: Include
+
+Startup Configuration:
+
+Task startup: Choose Manually later
+
+Click Create task.
+
+Select your newly created task, click Actions -> Start / Resume.
+
+Step 4: Verify Full Load and CDC
+Check Table Statistics:
+
+Open the task details page and click the Table statistics tab. Look for inventory.items to show Table completed with 10 Full load rows.
+
+Query PostgreSQL Target:
+
+Connect to your PostgreSQL database (PostgreSQLHost) and run:
+
+SQL
+SELECT * FROM inventory.items;
+All 10 rows will be visible.
+
+Test Live CDC Replication:
+
+Insert a new record into your MySQL source:
+
+SQL
+INSERT INTO inventory.items (name, quantity) VALUES ('Docking Station', 12);
+Query PostgreSQL immediately:
+
+SQL
+SELECT * FROM inventory.items WHERE name = 'Docking Station';
+The new row replicates instantly, and the DMS task console updates its Inserts counter to 1.

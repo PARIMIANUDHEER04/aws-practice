@@ -1,0 +1,236 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  AWS CloudFormation template for Project 2: Real-Time Order Processing System with AppSync, Lambda, and DynamoDB.
+
+Resources:
+  # 1. DynamoDB Table for Orders
+  OrderTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: OrderSystemTable
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: orderId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: orderId
+          KeyType: HASH
+
+  # 2. Mock Lambda Function for Payment Processing
+  PaymentLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: ProcessPaymentFunction
+      Handler: index.handler
+      Runtime: nodejs18.x
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Code:
+        ZipFile: |
+          exports.handler = async (event) => {
+              console.log("Processing payment for:", event);
+              // Simulate payment gateway logic
+              return {
+                  orderId: event.arguments.orderId,
+                  customerId: "customer-999",
+                  amount: event.arguments.amount,
+                  status: "PAID",
+                  createdAt: new Date().toISOString()
+              };
+          };
+
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+  # 3. AppSync GraphQL API
+  OrderGraphQLApi:
+    Type: AWS::AppSync::GraphQLApi
+    Properties:
+      Name: OrderSystemAPI
+      AuthenticationType: API_KEY
+
+  OrderApiKey:
+    Type: AWS::AppSync::ApiKey
+    Properties:
+      ApiId: !GetAtt OrderGraphQLApi.ApiId
+
+  # 4. GraphQL Schema
+  OrderGraphQLSchema:
+    Type: AWS::AppSync::GraphQLSchema
+    Properties:
+      ApiId: !GetAtt OrderGraphQLApi.ApiId
+      Definition: |
+        type Order {
+          orderId: ID!
+          customerId: String!
+          amount: Float!
+          status: String!
+          createdAt: String!
+        }
+
+        type Query {
+          getOrder(orderId: ID!): Order
+        }
+
+        type Mutation {
+          processOrder(orderId: ID!, amount: Float!): Order
+        }
+
+        type Subscription {
+          onOrderStatusUpdated(customerId: String!): Order
+            @aws_subscribe(mutations: ["processOrder"])
+        }
+
+        schema {
+          query: Query
+          mutation: Mutation
+          subscription: Subscription
+        }
+
+  # 5. Data Sources
+  LambdaDataSource:
+    Type: AWS::AppSync::DataSource
+    Properties:
+      ApiId: !GetAtt OrderGraphQLApi.ApiId
+      Name: PaymentLambdaDS
+      Type: AWS_LAMBDA
+      LambdaConfig:
+        LambdaFunctionArn: !GetAtt PaymentLambdaFunction.Arn
+      ServiceRoleArn: !GetAtt AppSyncLambdaServiceRole.Arn
+
+  DynamoDBOrderDataSource:
+    Type: AWS::AppSync::DataSource
+    Properties:
+      ApiId: !GetAtt OrderGraphQLApi.ApiId
+      Name: OrderTableDS
+      Type: AMAZON_DYNAMODB
+      DynamoDBConfig:
+        TableName: !Ref OrderTable
+        AwsRegion: !Ref AWS::Region
+      ServiceRoleArn: !GetAtt AppSyncDynamoDBOrderRole.Arn
+
+  # IAM Roles for AppSync Data Sources
+  AppSyncLambdaServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: appsync.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: AppSyncLambdaAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt PaymentLambdaFunction.Arn
+
+  AppSyncDynamoDBOrderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: appsync.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: AppSyncDynamoDBAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                Resource: !GetAtt OrderTable.Arn
+
+  # 6. Pipeline Functions
+  PaymentFunction:
+    Type: AWS::AppSync::FunctionConfiguration
+    Properties:
+      ApiId: !GetAtt OrderGraphQLApi.ApiId
+      Name: process_payment_lambda_func
+      DataSource: !GetAtt LambdaDataSource.Name
+      Runtime:
+        Name: APPSYNC_JS
+        RuntimeVersion: 1.0.0
+      Code: |
+        export function request(ctx) {
+            return {
+                payload: ctx.args
+            };
+        }
+        export function response(ctx) {
+            return ctx.result;
+        }
+
+  SaveOrderFunction:
+    Type: AWS::AppSync::FunctionConfiguration
+    Properties:
+      ApiId: !GetAtt OrderGraphQLApi.ApiId
+      Name: save_order_dynamodb_func
+      DataSource: !GetAtt DynamoDBOrderDataSource.Name
+      Runtime:
+        Name: APPSYNC_JS
+        RuntimeVersion: 1.0.0
+      Code: |
+        import { util } from '@aws-appsync/utils';
+        import * as ddb from '@aws-appsync/utils/dynamodb';
+
+        export function request(ctx) {
+            // Takes output from previous Lambda function step
+            const order = ctx.prev.result;
+            return ddb.put({
+                key: { orderId: order.orderId },
+                item: order
+            });
+        }
+        export function response(ctx) {
+            return ctx.result;
+        }
+
+  # 7. Pipeline Resolver linking the functions together
+  ProcessOrderPipelineResolver:
+    Type: AWS::AppSync::Resolver
+    Properties:
+      ApiId: !GetAtt OrderGraphQLApi.ApiId
+      TypeName: Mutation
+      FieldName: processOrder
+      Kind: PIPELINE
+      PipelineConfig:
+        Functions:
+          - !GetAtt PaymentFunction.FunctionId
+          - !GetAtt SaveOrderFunction.FunctionId
+      Runtime:
+        Name: APPSYNC_JS
+        RuntimeVersion: 1.0.0
+      Code: |
+        export function request(ctx) {
+            return {};
+        }
+        export function response(ctx) {
+            return ctx.prev.result;
+        }
+
+Outputs:
+  OrderGraphQLAPIEndpoint:
+    Description: URL of the Order AppSync API
+    Value: !GetAtt OrderGraphQLApi.GraphQLUrl
+  OrderApiKey:
+    Description: API Key for Order System
+    Value: !GetAtt OrderApiKey.ApiKey

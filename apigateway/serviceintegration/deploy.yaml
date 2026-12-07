@@ -1,0 +1,94 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SAA Practice - Direct API Gateway to SQS Integration (No Lambda)
+
+Resources:
+  # 1. Target SQS Queue
+  TaskEventQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: TaskEventQueue
+
+  # 2. IAM Role allowing API Gateway to assume and call SQS SendMessage
+  ApiGatewaySqsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: apigateway.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: SqsSendMessagePolicy
+          PolicyStatement:
+            Effect: Allow
+            Action:
+              - sqs:SendMessage
+            Resource: !GetAtt TaskEventQueue.Arn
+
+  # 3. REST API Definition
+  SqsIntegrationApi:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: DirectSqsApi
+      EndpointConfiguration:
+        Types:
+          - REGIONAL
+
+  # 4. Resource path (/messages)
+  MessagesResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref SqsIntegrationApi
+      ParentId: !GetAtt SqsIntegrationApi.RootResourceId
+      PathPart: messages
+
+  # 5. POST Method mapping to SQS Action
+  PostMessagesMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:dbfgv j
+      RestApiId: !Ref SqsIntegrationApi
+      ResourceId: !Ref MessagesResource
+      HttpMethod: POST
+      AuthorizationType: NONE
+      MethodResponses:
+        - StatusCode: '200'
+          ResponseModels:
+            'application/json': 'Empty'
+      Integration:
+        Type: AWS
+        IntegrationHttpMethod: POST
+        # Dynamically reference the region and queue URL for SQS
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:sqs:path/${AWS::AccountId}/${TaskEventQueue.QueueName}'
+        Credentials: !GetAtt ApiGatewaySqsRole.Arn
+        RequestParameters:
+          # SQS expects form-urlencoded data actions
+          'integration.request.header.Content-Type': "'application/x-www-form-urlencoded'"
+        RequestTemplates:
+          'application/json': !Sub "Action=SendMessage&MessageBody=$util.urlEncode($input.body)"
+        IntegrationResponses:
+          - StatusCode: '200'
+            ResponseTemplates:
+              'application/json': '{"status": "success", "message": "Queued successfully without Lambda!"}'
+
+  # 6. Deployment
+  ApiDeployment:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn:
+      - PostMessagesMethod
+    Properties:
+      RestApiId: !Ref SqsIntegrationApi
+
+  # 7. Stage
+  ApiStage:
+    Type: AWS::ApiGateway::Stage
+    Properties:
+      RestApiId: !Ref SqsIntegrationApi
+      DeploymentId: !Ref ApiDeployment
+      StageName: prod
+
+Outputs:
+  ApiInvokeUrl:
+    Description: POST Invoke URL for sending messages directly to SQS
+    Value: !Sub 'https://${SqsIntegrationApi}.execute-api.${AWS::Region}.amazonaws.com/prod/messages'

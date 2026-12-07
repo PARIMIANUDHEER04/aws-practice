@@ -1,0 +1,184 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  SAA-C03 Audit & Alerting Infrastructure: Hardened Multi-Region CloudTrail,
+  KMS Encryption, S3 Storage, and Real-Time EventBridge/SNS Security Alerts.
+
+Parameters:
+  NotificationEmail:
+    Type: String
+    Description: Email address to receive security alerts from SNS.
+    AllowedPattern: "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$"
+    ConstraintDescription: Must be a valid email address.
+
+Resources:
+
+  # ------------------------------------------------------------
+  # 1. KMS Key & Alias for CloudTrail Encryption
+  # ------------------------------------------------------------
+  CloudTrailKmsKey:
+    Type: AWS::KMS::Key
+    Properties:
+      Description: KMS Symmetric Key for CloudTrail S3 Log Encryption
+      Enabled: true
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: '2012-10-17'
+        Id: CloudTrailKmsKeyPolicy
+        Statement:
+          - Sid: Enable IAM User Permissions
+            Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:aws:iam::${AWS::AccountId}:root'
+            Action: 'kms:*'
+            Resource: '*'
+
+          - Sid: Allow CloudTrail to generate data keys
+            Effect: Allow
+            Principal:
+              Service: cloudtrail.amazonaws.com
+            Action:
+              - 'kms:GenerateDataKey*'
+            Resource: '*'
+            Condition:
+              StringLike:
+                'kms:EncryptionContext:aws:cloudtrail:arn': !Sub 'arn:aws:cloudtrail:*:${AWS::AccountId}:trail/*'
+
+          - Sid: Allow CloudTrail to describe key
+            Effect: Allow
+            Principal:
+              Service: cloudtrail.amazonaws.com
+            Action:
+              - 'kms:DescribeKey'
+            Resource: '*'
+
+  CloudTrailKmsKeyAlias:
+    Type: AWS::KMS::Alias
+    Properties:
+      AliasName: alias/cloudtrail-audit-key
+      TargetKeyId: !Ref CloudTrailKmsKey
+
+  # ------------------------------------------------------------
+  # 2. S3 Bucket for CloudTrail Logs
+  # ------------------------------------------------------------
+  CloudTrailLogBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'cloudtrail-logs-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: 'aws:kms'
+              KMSMasterKeyID: !GetAtt CloudTrailKmsKey.Arn
+      VersioningConfiguration:
+        Status: Enabled
+
+  CloudTrailLogBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref CloudTrailLogBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AWSCloudTrailAclCheck
+            Effect: Allow
+            Principal:
+              Service: cloudtrail.amazonaws.com
+            Action: 's3:GetBucketAcl'
+            Resource: !GetAtt CloudTrailLogBucket.Arn
+
+          - Sid: AWSCloudTrailWrite
+            Effect: Allow
+            Principal:
+              Service: cloudtrail.amazonaws.com
+            Action: 's3:PutObject'
+            Resource: !Sub '${CloudTrailLogBucket.Arn}/AWSLogs/${AWS::AccountId}/*'
+            Condition:
+              StringEquals:
+                's3:x-amz-acl': 'bucket-owner-full-control'
+
+  # ------------------------------------------------------------
+  # 3. CloudTrail (Multi-Region Trail with Log File Validation)
+  # ------------------------------------------------------------
+  MultiRegionTrail:
+    Type: AWS::CloudTrail::Trail
+    DependsOn: CloudTrailLogBucketPolicy
+    Properties:
+      TrailName: personal-audit-trail
+      S3BucketName: !Ref CloudTrailLogBucket
+      KMSKeyId: !GetAtt CloudTrailKmsKey.Arn
+      IsLogging: true
+      IsMultiRegionTrail: true
+      EnableLogFileValidation: true
+      IncludeGlobalServiceEvents: true
+
+  # ------------------------------------------------------------
+  # 4. SNS Topic for Security Alerts
+  # ------------------------------------------------------------
+  SecurityAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: security-alerts
+
+  SecurityAlertsSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref SecurityAlertsTopic
+      Protocol: email
+      Endpoint: !Ref NotificationEmail
+
+  # Grant EventBridge permission to publish to the SNS Topic
+  SecurityAlertsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref SecurityAlertsTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowEventBridgeToPublish
+            Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: 'sns:Publish'
+            Resource: !Ref SecurityAlertsTopic
+
+  # ------------------------------------------------------------
+  # 5. EventBridge Rule for S3 API Events (e.g., DeleteBucket)
+  # ------------------------------------------------------------
+  S3SecurityAlertRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: s3-api-security-alert
+      Description: Triggers SNS alert on S3 API calls recorded by CloudTrail
+      EventBusName: default
+      State: ENABLED
+      EventPattern:
+        source:
+          - aws.s3
+        detail-type:
+          - AWS API Call via CloudTrail
+      Targets:
+        - Arn: !Ref SecurityAlertsTopic
+          Id: SnsSecurityAlertTarget
+
+Outputs:
+  KmsKeyArn:
+    Description: KMS Key ARN used for encryption
+    Value: !GetAtt CloudTrailKmsKey.Arn
+
+  S3BucketName:
+    Description: S3 Bucket storing CloudTrail logs
+    Value: !Ref CloudTrailLogBucket
+
+  TrailArn:
+    Description: CloudTrail ARN
+    Value: !GetAtt MultiRegionTrail.Arn
+
+  SnsTopicArn:
+    Description: SNS Topic ARN for security notifications
+    Value: !Ref SecurityAlertsTopic

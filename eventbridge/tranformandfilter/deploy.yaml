@@ -1,0 +1,80 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Project 3: EventBridge Pipe connecting Raw SQS to Cleaned SQS 
+  with Content Filtering and Input Transformation.
+
+Resources:
+  # ==========================================
+  # 1. Source SQS Queue (Raw Data Input)
+  # ==========================================
+  RawEventsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: RawEventsQueue
+
+  # ==========================================
+  # 2. Target SQS Queue (Cleaned Data Output)
+  # ==========================================
+  CleanProcessedQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: CleanProcessedQueue
+
+  # ==========================================
+  # 3. IAM Role for EventBridge Pipe
+  # ==========================================
+  PipeExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: pipes.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: PipeReadWritePolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                Resource: !GetAtt RawEventsQueue.Arn
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                Resource: !GetAtt CleanProcessedQueue.Arn
+
+  # ==========================================
+  # 4. EventBridge Pipe (Filtering + Transformation)
+  # ==========================================
+  TransformAndRoutePipe:
+    Type: AWS::Pipes::Pipe
+    Properties:
+      Name: TransformAndRoutePipe
+      RoleArn: !GetAtt PipeExecutionRole.Arn
+      Source: !GetAtt RawEventsQueue.Arn
+      Target: !GetAtt CleanProcessedQueue.Arn
+      SourceParameters:
+        SqsQueueParameters:
+          BatchSize: 1
+        FilterCriteria:
+          Filters:
+            - Pattern: '{"body": {"type": ["CHECKOUT"]}}'
+      TargetParameters:
+        InputTemplate: '{"processed_event": "CHECKOUT_SUCCESS", "order_id": <$.body.order_id>, "total": <$.body.amount>}'
+
+Outputs:
+  RawQueueUrl:
+    Description: URL of the Raw Source SQS Queue
+    Value: !Ref RawEventsQueue
+  CleanQueueUrl:
+    Description: URL of the Cleaned Target SQS Queue
+    Value: !Ref CleanProcessedQueue
+  PipeName:
+    Description: Name of the EventBridge Pipe
+    Value: !Ref TransformAndRoutePipe

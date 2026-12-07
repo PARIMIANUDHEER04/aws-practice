@@ -1,0 +1,15 @@
+curl -i -X POST -H "Content-Type: application/json" \
+  -d '{"taskId": "ui-task-1", "description": "Tested via Console UI"}' \
+  https://ep7puiqvr2.execute-api.us-east-1.amazonaws.com/prod/messages
+curl: (6) Could not resolve host:  
+curl: (6) Could not resolve host:  
+HTTP/2 200 
+date: Fri, 23 Oct 2026 14:59:33 GMT
+content-type: application/json
+content-length: 312
+x-amzn-requestid: 0605c87b-bc0f-483b-b60e-d4ef81ff4ebc
+x-amz-apigw-id: Fs9tbG7jIAMEDig=
+x-amzn-trace-id: Root=1-6adb7655-564e8efe3a6aef516d46dec7
+
+{"SendMessageResponse":{"ResponseMetadata":{"RequestId":"778e0dde-1438-537e-8cca-6e8b6cadc1c1"},"SendMessageResult":{"MD5OfMessageAttributes":null,"MD5OfMessageBody":"ec88b7f997ce890123f02b8b8cdf4e91","MD5OfMessageSystemAttributes":null,"MessageId":"ae7a426b-052f-41f8-ac35-01745d7cef3d","SequenceNumber":null}}}%                                                                                                                                   
+parimianudheer@Parimis-MacBook-Air monetizedandthrottlling % 

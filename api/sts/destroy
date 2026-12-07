@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$SCRIPT_DIR/../../.env.aws"
+
+aws iam delete-access-key --access-key-id AKIAXJCWMXM6JXO3XKAM --user-name sts-machine-user
+
+aws iam delete-user --user-name sts-machine-user

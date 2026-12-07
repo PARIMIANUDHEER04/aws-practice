@@ -1,0 +1,186 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: VPCB - Public VPC with EC2 using AWS Systems Manager Session Manager
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t2.micro
+      - t3.micro
+      - t3.small
+      - t3.medium
+
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Resources:
+
+# ==================================================
+# VPC
+# ==================================================
+
+  VPCB:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.1.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: VPCB
+
+# ==================================================
+# Internet Gateway
+# ==================================================
+
+  InternetGatewayB:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: InternetGatewayB
+
+  AttachGatewayB:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPCB
+      InternetGatewayId: !Ref InternetGatewayB
+
+# ==================================================
+# Public Subnet
+# ==================================================
+
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPCB
+      AvailabilityZone: ap-south-1a
+      CidrBlock: 10.1.1.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: PublicSubnetB
+
+# ==================================================
+# Route Table
+# ==================================================
+
+  PublicRouteTableB:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPCB
+      Tags:
+        - Key: Name
+          Value: PublicRouteTableB
+
+  DefaultRouteB:
+    Type: AWS::EC2::Route
+    DependsOn: AttachGatewayB
+    Properties:
+      RouteTableId: !Ref PublicRouteTableB
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGatewayB
+
+  PublicSubnetRouteAssociationB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PublicRouteTableB
+      SubnetId: !Ref PublicSubnetB
+
+# ==================================================
+# Security Group
+# ==================================================
+
+  EC2SecurityGroupB:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow HTTP
+      VpcId: !Ref VPCB
+
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+
+      Tags:
+        - Key: Name
+          Value: EC2SecurityGroupB
+
+# ==================================================
+# IAM Role
+# ==================================================
+
+  EC2RoleB:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: EC2RoleB
+
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - ec2.amazonaws.com
+            Action:
+              - sts:AssumeRole
+
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+      Tags:
+        - Key: Name
+          Value: EC2RoleB
+
+# ==================================================
+# Instance Profile
+# ==================================================
+
+  EC2InstanceProfileB:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: EC2InstanceProfileB
+      Roles:
+        - !Ref EC2RoleB
+
+# ==================================================
+# EC2 Instance
+# ==================================================
+
+  EC2B:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      SubnetId: !Ref PublicSubnetB
+      SecurityGroupIds:
+        - !Ref EC2SecurityGroupB
+      IamInstanceProfile: !Ref EC2InstanceProfileB
+
+      Tags:
+        - Key: Name
+          Value: EC2B
+
+Outputs:
+
+  VPCBId:
+    Value: !Ref VPCB
+
+  PublicSubnetBId:
+    Value: !Ref PublicSubnetB
+
+  EC2InstanceId:
+    Value: !Ref EC2B
+
+  PublicIP:
+    Value: !GetAtt EC2B.PublicIp
+
+  PublicDNS:
+    Value: !GetAtt EC2B.PublicDnsName

@@ -1,0 +1,179 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  AWS CloudFormation template for the Multi-Tenant Task Tracker project using AWS AppSync and Amazon DynamoDB.
+
+Resources:
+  # 1. DynamoDB Table for Storing Tasks
+  TaskTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: TaskTrackerTable
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: taskId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH  # Partition Key
+        - AttributeName: taskId
+          KeyType: RANGE # Sort Key
+
+  # 2. AppSync GraphQL API
+  MyGraphQLApi:
+    Type: AWS::AppSync::GraphQLApi
+    Properties:
+      Name: TaskTrackerAPI
+      AuthenticationType: API_KEY
+
+  # API Key for Public/Test Access
+  MyApiKey:
+    Type: AWS::AppSync::ApiKey
+    Properties:
+      ApiId: !GetAtt MyGraphQLApi.ApiId
+
+  # 3. GraphQL Schema Definition
+  MyGraphQLSchema:
+    Type: AWS::AppSync::GraphQLSchema
+    Properties:
+      ApiId: !GetAtt MyGraphQLApi.ApiId
+      Definition: |
+        type Task {
+          id: ID!
+          userId: String!
+          title: String!
+          status: String!
+          createdAt: String!
+        }
+
+        type Query {
+          getTask(id: ID!): Task
+          listMyTasks: [Task]
+        }
+
+        type Mutation {
+          createTask(title: String!, status: String!): Task
+        }
+
+        schema {
+          query: Query
+          mutation: Mutation
+        }
+
+  # 4. Connect DynamoDB as a Data Source to AppSync
+  DynamoDBDataSource:
+    Type: AWS::AppSync::DataSource
+    Properties:
+      ApiId: !GetAtt MyGraphQLApi.ApiId
+      Name: newdb
+      Type: AMAZON_DYNAMODB
+      DynamoDBConfig:
+        TableName: !Ref TaskTable
+        AwsRegion: !Ref AWS::Region
+      ServiceRoleArn: !GetAtt AppSyncDynamoDBServiceRole.Arn
+
+  # 5. IAM Role allowing AppSync to talk to DynamoDB
+  AppSyncDynamoDBServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: appsync.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: AppSyncDynamoDBAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                Resource:
+                  - !GetAtt TaskTable.Arn
+                  - !Sub "${TaskTable.Arn}/index/*"
+
+  # 6. Resolver for createTask (Mutation)
+  CreateTaskResolver:
+    Type: AWS::AppSync::Resolver
+    Properties:
+      ApiId: !GetAtt MyGraphQLApi.ApiId
+      TypeName: Mutation
+      FieldName: createTask
+      DataSourceName: !GetAtt DynamoDBDataSource.Name
+      Runtime:
+        Name: APPSYNC_JS
+        RuntimeVersion: 1.0.0
+      Code: |
+        import { util } from '@aws-appsync/utils';
+        import * as ddb from '@aws-appsync/utils/dynamodb';
+
+        export function request(ctx) {
+            const userId = (ctx.identity && ctx.identity.sub) ? ctx.identity.sub : "test-user-123";
+            const taskId = util.autoId();
+
+            return ddb.put({
+                key: { 
+                    userId: userId, 
+                    taskId: taskId 
+                },
+                item: {
+                    id: taskId,
+                    userId: userId,
+                    title: ctx.args.title,
+                    status: ctx.args.status,
+                    createdAt: util.time.nowISO8601()
+                }
+            });
+        }
+
+        export function response(ctx) {
+            return ctx.result;
+        }
+
+  # 7. Resolver for listMyTasks (Query)
+  ListMyTasksResolver:
+    Type: AWS::AppSync::Resolver
+    Properties:
+      ApiId: !GetAtt MyGraphQLApi.ApiId
+      TypeName: Query
+      FieldName: listMyTasks
+      DataSourceName: !GetAtt DynamoDBDataSource.Name
+      Runtime:
+        Name: APPSYNC_JS
+        RuntimeVersion: 1.0.0
+      Code: |
+        import { util } from '@aws-appsync/utils';
+        import * as ddb from '@aws-appsync/utils/dynamodb';
+
+        export function request(ctx) {
+            const userId = (ctx.identity && ctx.identity.sub) ? ctx.identity.sub : "test-user-123";
+
+            return ddb.query({
+                query: { userId: { eq: userId } }
+            });
+        }
+
+        export function response(ctx) {
+            const items = ctx.result.items || [];
+            return items.map(item => {
+                item.id = item.taskId;
+                return item;
+            });
+        }
+
+Outputs:
+  GraphQLAPIEndpoint:
+    Description: URL of the AppSync GraphQL API
+    Value: !GetAtt MyGraphQLApi.GraphQLUrl
+  ApiKey:
+    Description: AppSync API Key for testing
+    Value: !GetAtt MyApiKey.ApiKey

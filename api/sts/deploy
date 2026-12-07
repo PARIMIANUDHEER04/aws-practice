@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$SCRIPT_DIR/../../.env.aws"
+
+#aws iam list-roles --query "Roles[? !contains(Path, 'aws-service-role')].[RoleName, Arn]" --output table --no-cli-pager
+
+
+#aws cloudformation deploy --template-file "$SCRIPT_DIR/template.yaml"  --stack-name newStack --capabilities CAPABILITY_IAM
+
+aws iam create-access-key --user-name sts-machine-user --output table

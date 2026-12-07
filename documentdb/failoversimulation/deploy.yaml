@@ -1,0 +1,117 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SAA-C03 Cluster-Based DocumentDB Architecture with 6-Way Replicated Storage
+
+Resources:
+
+  # =========================================================================
+  # 1. NETWORKING LAYER (Spanning 3 AZs for 6-Way Storage Replication)
+  # =========================================================================
+  CustomVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.2.0.0/16
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+        - Key: Name
+          Value: DocDB-Cluster-VPC
+
+  SubnetAZ1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref CustomVPC
+      CidrBlock: 10.2.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: Subnet-AZ1
+
+  SubnetAZ2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref CustomVPC
+      CidrBlock: 10.2.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: Subnet-AZ2
+
+  SubnetAZ3:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref CustomVPC
+      CidrBlock: 10.2.3.0/24
+      AvailabilityZone: !Select [2, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: Subnet-AZ3
+
+  DocDBSubnetGroup:
+    Type: AWS::DocDB::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Subnet group across 3 AZs for DocumentDB cluster storage
+      SubnetIds:
+        - !Ref SubnetAZ1
+        - !Ref SubnetAZ2
+        - !Ref SubnetAZ3
+
+  # =========================================================================
+  # 2. SECURITY GROUP
+  # =========================================================================
+  DocDBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for DocumentDB cluster
+      VpcId: !Ref CustomVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 27017
+          ToPort: 27017
+          CidrIp: 10.2.0.0/16
+
+  # =========================================================================
+  # 3. DOCUMENTDB CLUSTER (The 6-Way Replicated Shared Storage Volume)
+  # =========================================================================
+  DocDBCluster:
+    Type: AWS::DocDB::DBCluster
+    Properties:
+      DBClusterIdentifier: production-docdb-cluster
+      MasterUsername: docdbadmin
+      MasterUserPassword: SecurePass1234!
+      DBSubnetGroupName: !Ref DocDBSubnetGroup
+      VpcSecurityGroupIds:
+        - !Ref DocDBSecurityGroup
+      DeletionProtection: false
+
+  # =========================================================================
+  # 4. COMPUTE INSTANCES (1 Primary + 2 Read Replicas)
+  # =========================================================================
+  PrimaryInstance:
+    Type: AWS::DocDB::DBInstance
+    Properties:
+      DBClusterIdentifier: !Ref DocDBCluster
+      DBInstanceClass: db.t3.medium
+      DBInstanceIdentifier: docdb-primary-node
+
+  ReadReplica1:
+    Type: AWS::DocDB::DBInstance
+    Properties:
+      DBClusterIdentifier: !Ref DocDBCluster
+      DBInstanceClass: db.t3.medium
+      DBInstanceIdentifier: docdb-replica-node-1
+
+  ReadReplica2:
+    Type: AWS::DocDB::DBInstance
+    Properties:
+      DBClusterIdentifier: !Ref DocDBCluster
+      DBInstanceClass: db.t3.medium
+      DBInstanceIdentifier: docdb-replica-node-2
+
+Outputs:
+  ClusterWriteEndpoint:
+    Description: Use this endpoint for write operations (Primary node)
+    Value: !GetAtt DocDBCluster.Endpoint
+
+  ClusterReadEndpoint:
+    Description: Use this endpoint for read-scaling (Automatically load-balanced across replicas)
+    Value: !GetAtt DocDBCluster.ReadEndpoint

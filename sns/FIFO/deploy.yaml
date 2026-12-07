@@ -1,0 +1,94 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FIFO SNS to FIFO SQS Pipeline without Filters (No DLQ, No Email)
+
+Resources:
+  # 1. THE FIFO SNS TOPIC
+  OperationsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: "OperationsTopic.fifo"
+      FifoTopic: true
+      ContentBasedDeduplication: true
+
+  # 2. THE FIFO SQS QUEUE
+  InventoryQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: "InventoryTeamQueue.fifo"
+      FifoQueue: true
+      ContentBasedDeduplication: true
+
+  # 3. SQS QUEUE POLICY (Permits SNS to deliver messages to SQS)
+  InventoryQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref InventoryQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: "sns.amazonaws.com"
+            Action: "sqs:SendMessage"
+            Resource: !GetAtt InventoryQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Ref OperationsTopic
+
+  # 4. FIFO SNS SUBSCRIPTION (No Filter Policy)
+  InventorySub:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref OperationsTopic
+      Protocol: "sqs"
+      Endpoint: !GetAtt InventoryQueue.Arn
+      RawMessageDelivery: true
+
+  # 5. LAMBDA EXECUTION IAM ROLE
+  InventoryLambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaSQSQueueExecutionRole
+
+  # 6. LAMBDA FUNCTION
+  InventoryLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: "InventoryProcessorFifo"
+      Handler: index.lambda_handler
+      Role: !GetAtt InventoryLambdaExecutionRole.Arn
+      Runtime: python3.11
+      Code:
+        ZipFile: |
+          import json
+
+          def lambda_handler(event, context):
+              for record in event['Records']:
+                  message_body = record['body']
+                  print(f"Processing FIFO Message: {message_body}")
+
+  # 7. SQS TO LAMBDA TRIGGER
+  InventoryLambdaEventSourceMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt InventoryQueue.Arn
+      FunctionName: !Ref InventoryLambdaFunction
+      BatchSize: 5
+
+Outputs:
+  SnsTopicArn:
+    Description: ARN of the FIFO SNS Topic
+    Value: !Ref OperationsTopic
+  SqsQueueArn:
+    Description: ARN of the FIFO SQS Queue
+    Value: !GetAtt InventoryQueue.Arn

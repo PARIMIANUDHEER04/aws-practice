@@ -1,0 +1,5 @@
+postgres=> SELECT ssl, version, cipher FROM pg_stat_ssl WHERE pid = pg_backend_pid();
+ ssl | version |         cipher         
+-----+---------+------------------------
+ t   | TLSv1.3 | TLS_AES_256_GCM_SHA384
+(1 row)

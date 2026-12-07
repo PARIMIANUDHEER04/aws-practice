@@ -1,0 +1,9 @@
+Deploy to a Stage (e.g., prod) so the API actually exists at a live URL.
+
+Create a Usage Plan to define your rate limits (RPS) and monthly quotas.
+
+Associate the Usage Plan to the Stage so API Gateway knows which stage enforces those limits.
+
+Enable "API Key Required: true" at the method level so the route is locked down.
+
+Create the API Key and link it to the Usage Plan so your client has a valid key to pass in the x-api-key header.

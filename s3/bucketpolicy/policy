@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$SCRIPT_DIR/../../.env.aws"
+
+
+#aws s3 mb s3://new-bucket-1232131
+
+
+aws s3api put-bucket-policy --bucket new-bucket-1232131 --policy file://policy.json
+
+

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+
+echo "this is list buckets"
+
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$SCRIPT_DIR/../../.env.aws"
+
+
+if [ -z "$1" ]; then
+    echo "Bucket names is required"
+    exit 1
+fi
+
+
+BUCKET_NAME="$1"
+
+aws s3api list-objects-v2 \
+  --bucket $BUCKET_NAME \
+  --query '{Objects: Contents[].{Key: Key}}' \
+  --output json > delete.json
+
+aws s3api delete-objects \
+  --bucket $BUCKET_NAME \
+  --delete file://delete.json

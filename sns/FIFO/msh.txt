@@ -1,0 +1,7 @@
+Publishing messages to FIFO topic: arn:aws:sns:ap-south-1:500544879420:OperationsTopic.fifo
+
+Successfully published message 1 | MessageId: 33255bcf-d533-5b17-bd1a-389fc97c6192
+Successfully published message 2 | MessageId: 36879f92-5171-5568-bc9a-fcc24d3e4fed
+Successfully published message 3 | MessageId: dd345e48-8172-51f6-a904-3d189d3dbb73
+
+Publishing complete! Check your Lambda CloudWatch logs to verify processing order.

@@ -1,0 +1,152 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Project 1 - Private User Vault with S3 and DynamoDB Item-Level Isolation.
+
+Resources:
+  # ==========================================
+  # 1. S3 BUCKET FOR PRIVATE FILES
+  # ==========================================
+  UserVaultBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "user-vault-bucket-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # ==========================================
+  # 2. DYNAMODB TABLE FOR USER DATA (ROW-LEVEL SECURITY)
+  # ==========================================
+  UserMetadataTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: UserMetadata
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: noteId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH    # Partition Key must be the user's sub
+        - AttributeName: noteId
+          KeyType: RANGE   # Sort Key for individual items/notes
+
+  # ==========================================
+  # 3. COGNITO USER POOL & APP CLIENT
+  # ==========================================
+  VaultUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: VaultUserPool
+      AutoVerifiedAttributes:
+        - email
+
+  VaultUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: VaultAppClient
+      UserPoolId: !Ref VaultUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+        - ALLOW_USER_PASSWORD_AUTH
+
+  # ==========================================
+  # 4. COGNITO IDENTITY POOL
+  # ==========================================
+  VaultIdentityPool:
+    Type: AWS::Cognito::IdentityPool
+    Properties:
+      IdentityPoolName: VaultIdentityPool
+      AllowUnauthenticatedIdentity: false
+      CognitoIdentityProviders:
+        - ClientId: !Ref VaultUserPoolClient
+          ProviderName: !Sub "cognito-idp.${AWS::Region}.amazonaws.com/${VaultUserPool}"
+
+  # ==========================================
+  # 5. UNIFIED IAM ROLE FOR AUTHENTICATED USERS (S3 + DYNAMODB)
+  # ==========================================
+  CognitoAuthenticatedRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: cognito-identity.amazonaws.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                'cognito-identity.amazonaws.com:aud': !Ref VaultIdentityPool
+              'ForAnyValue:StringLike':
+                'cognito-identity.amazonaws.com:amr': authenticated
+      Policies:
+        # --- S3 ISOLATION POLICY ---
+        - PolicyName: UserS3IsolationPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: AllowListingOfUserFolder
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt UserVaultBucket.Arn
+                Condition:
+                  StringLike:
+                    's3:prefix':
+                      - !Sub "private/${cognito-identity.amazonaws.com:sub}/*"
+                      - !Sub "private/${cognito-identity.amazonaws.com:sub}"
+              - Sid: AllowAllActionsInsideUserFolder
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub "${UserVaultBucket.Arn}/private/${cognito-identity.amazonaws.com:sub}/*"
+
+        # --- DYNAMODB ROW-LEVEL ISOLATION POLICY ---
+        - PolicyName: UserDynamoDBIsolationPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: AllowUserOnlyTheirOwnRows
+                Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
+                Resource: !GetAtt UserMetadataTable.Arn
+                Condition:
+                  ForAllValues:StringEquals:
+                    'dynamodb:LeadingKeys':
+                      - !Sub '${cognito-identity.amazonaws.com:sub}'
+
+  # ==========================================
+  # 6. ATTACH ROLE TO IDENTITY POOL
+  # ==========================================
+  IdentityPoolRoleAttachment:
+    Type: AWS::Cognito::IdentityPoolRoleAttachment
+    Properties:
+      IdentityPoolId: !Ref VaultIdentityPool
+      Roles:
+        authenticated: !GetAtt CognitoAuthenticatedRole.Arn
+
+Outputs:
+  Region:
+    Value: !Ref AWS::Region
+  UserPoolId:
+    Value: !Ref VaultUserPool
+  ClientId:
+    Value: !Ref VaultUserPoolClient
+  IdentityPoolId:
+    Value: !Ref VaultIdentityPool
+  BucketName:
+    Value: !Ref UserVaultBucket
+  TableName:
+    Value: !Ref UserMetadataTable

@@ -1,0 +1,11 @@
+Security Group for Endpoints: A dedicated Security Group that allows inbound HTTPS (port 443) traffic coming from EC2SecurityGroupA.
+
+Required Interface Endpoints:
+
+com.amazonaws.<region>.ssm
+
+com.amazonaws.<region>.ssmmessages
+
+com.amazonaws.<region>.ec2messages
+
+Gateway Endpoint for S3 (Recommended): An S3 Gateway Endpoint to allow downloading SSM agent updates and patches directly through the VPC route table.

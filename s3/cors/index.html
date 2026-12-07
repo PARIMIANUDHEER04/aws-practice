@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>My Simple Site</title>
+</head>
+<body>
+    <h1>Hello World!</h1>
+    <p>This is a simple static website hosted on Amazon S3.</p>
+
+    <!-- 1. Add a button to trigger the POST call -->
+    <button id="addPetBtn">Add a Pet to API</button>
+    <p id="statusMessage"></p>
+
+    <!-- 2. Add JavaScript to handle the click and make the call -->
+    <script>
+        document.getElementById('addPetBtn').addEventListener('click', () => {
+            const statusText = document.getElementById('statusMessage');
+            statusText.innerText = "Sending request...";
+
+            // The data payload you want to send
+            const petData = {
+                id: "2",
+                type: "cat",
+                name: "Whiskers",
+                age: 2
+            };
+
+            // Make the POST request
+            fetch('https://z2if6azi4g.execute-api.ap-south-1.amazonaws.com/prod/hello', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(petData)
+            })
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error('Network response was not ok');
+                }
+                return response.json();
+            })
+            .then(data => {
+                statusText.innerText = "Success! Server responded.";
+                console.log('Success:', data);
+            })
+            .catch((error) => {
+                statusText.innerText = "Error making request. Check console.";
+                console.error('Error:', error);
+            });
+        });
+    </script>
+</body>
+</html>

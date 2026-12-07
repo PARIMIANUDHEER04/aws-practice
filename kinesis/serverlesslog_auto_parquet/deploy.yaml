@@ -1,0 +1,190 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SAA-C03 Project 2 - Serverless Log & Sensor Data Lake with Parquet Conversion
+
+Resources:
+  # 1. S3 Buckets
+  DataLakeBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "truck-telemetry-datalake-${AWS::AccountId}-${AWS::Region}"
+
+  BackupBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "truck-telemetry-backup-${AWS::AccountId}-${AWS::Region}"
+
+  # 2. AWS Glue Database
+  GlueDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: fleet_db
+        Description: Database for truck telemetry sensor logs
+
+  # 3. AWS Glue Table (Schema for Parquet Conversion)
+  GlueTable:
+    Type: AWS::Glue::Table
+    DependsOn: GlueDatabase
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: fleet_db
+      TableInput:
+        Name: truck_logs
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          EXTERNAL: "TRUE"
+        StorageDescriptor:
+          Columns:
+            - Name: truck_id
+              Type: string
+            - Name: driver_license
+              Type: string
+            - Name: speed
+              Type: int
+            - Name: location
+              Type: string
+            - Name: timestamp
+              Type: bigint
+          Location: !Sub "s3://${DataLakeBucket}/"
+          InputFormat: org.apache.hadoop.mapred.TextInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat
+          SerdeInfo:
+            SerializationLibrary: org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe
+
+  # 4. IAM Role for Lambda
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+  # 5. Lambda Function for In-Flight PII Masking
+  MaskTelemetryLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: MaskTelemetryLambda
+      Runtime: python3.11
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Code:
+        ZipFile: |
+          import json
+          import base64
+
+          def lambda_handler(event, context):
+              output = []
+              for record in event['records']:
+                  payload_bytes = base64.b64decode(record['data'])
+                  payload = json.loads(payload_bytes.decode('utf-8'))
+                  
+                  # In-flight transformation: Mask sensitive PII driver license
+                  if 'driver_license' in payload:
+                      license_str = payload['driver_license']
+                      if len(license_str) > 4:
+                          payload['driver_license'] = license_str[:2] + "****" + license_str[-2:]
+                  
+                  updated_payload = json.dumps(payload) + "\n"
+                  encoded_data = base64.b64encode(updated_payload.encode('utf-8')).decode('utf-8')
+                  
+                  output.append({
+                      'recordId': record['recordId'],
+                      'result': 'Ok',
+                      'data': encoded_data
+                  })
+              return {'records': output}
+
+  # 6. IAM Role for Firehose (with comprehensive S3, Glue, and Lambda permissions)
+  FirehoseExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: firehose.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: FirehoseAccessPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:AbortMultipartUpload
+                  - s3:GetBucketLocation
+                  - s3:GetObject
+                  - s3:ListBucket
+                  - s3:ListBucketMultipartUploads
+                  - s3:PutObject
+                Resource:
+                  - !GetAtt DataLakeBucket.Arn
+                  - !Sub "${DataLakeBucket.Arn}/*"
+                  - !GetAtt BackupBucket.Arn
+                  - !Sub "${BackupBucket.Arn}/*"
+              - Effect: Allow
+                Action:
+                  - glue:GetTable
+                  - glue:GetTableVersion
+                  - glue:GetTableVersions
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                  - lambda:GetFunctionConfiguration
+                Resource: !GetAtt MaskTelemetryLambda.Arn
+
+  # 7. Amazon Data Firehose Delivery Stream
+  TruckTelemetryFirehoseStream:
+    Type: AWS::KinesisFirehose::DeliveryStream
+    DependsOn: [FirehoseExecutionRole, GlueTable, MaskTelemetryLambda]
+    Properties:
+      DeliveryStreamName: truck-telemetry-firehose
+      DeliveryStreamType: DirectPut
+      ExtendedS3DestinationConfiguration:
+        BucketARN: !GetAtt DataLakeBucket.Arn
+        RoleARN: !GetAtt FirehoseExecutionRole.Arn
+        BufferingHints:
+          IntervalInSeconds: 60
+          SizeInMBs: 1
+        S3BackupMode: Enabled
+        S3BackupConfiguration:
+          BucketARN: !GetAtt BackupBucket.Arn
+          RoleARN: !GetAtt FirehoseExecutionRole.Arn
+        ProcessingConfiguration:
+          Enabled: true
+          Processors:
+            - Type: Lambda
+              Parameters:
+                - ParameterName: LambdaArn
+                  ParameterValue: !GetAtt MaskTelemetryLambda.Arn
+        DataFormatConversionConfiguration:
+          Enabled: true
+          InputFormatConfiguration:
+            Deserializer:
+              HiveJsonSerDe: {}
+          OutputFormatConfiguration:
+            Serializer:
+              ParquetSerDe: {}
+          SchemaConfiguration:
+            DatabaseName: fleet_db
+            TableName: truck_logs
+            RoleARN: !GetAtt FirehoseExecutionRole.Arn
+            Region: !Ref AWS::Region
+            VersionId: "LATEST"
+
+Outputs:
+  DataLakeBucketName:
+    Description: S3 Data Lake Bucket Name
+    Value: !Ref DataLakeBucket
+  FirehoseStreamName:
+    Description: Firehose Delivery Stream Name
+    Value: !Ref TruckTelemetryFirehoseStream

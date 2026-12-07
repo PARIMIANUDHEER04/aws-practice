@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+
+echo "this is sync"
+
+set -e
+
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$SCRIPT_DIR/../../.env.aws"
+
+if [ -z "$1" ]; then
+    echo "Bucket names is required"
+    exit 1
+fi
+
+
+if [ -z "$2" ]; then
+    echo "filapth is required"
+    exit 1
+fi
+
+BUCKET_NAME="$1"
+FILE_PATH="$2"
+
+aws s3api put-object --bucket $BUCKET_NAME --body $FILE_PATH --key $FILE_PATH

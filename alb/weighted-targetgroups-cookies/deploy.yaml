@@ -1,0 +1,118 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  SAA-C03 Project 2: Weighted target groups (v1-tg 80%, v2-tg 20%)
+  with target group duration stickiness on /canary/* listener rule.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Default: vpc-003b8230d6d493641
+    Description: Existing VPC ID where instances and ALB live
+
+  ListenerArn:
+    Type: String
+    Description: ARN of the existing HTTP:80 listener on saa-alb-lab
+
+  Instance1Id:
+    Type: AWS::EC2::Instance::Id
+    Default: i-0016dc41a2e710e9a
+    Description: Existing EC2 instance ID for alb-ec2-az1
+
+  Instance2Id:
+    Type: AWS::EC2::Instance::Id
+    Default: i-08f415a37692963cd
+    Description: Existing EC2 instance ID for alb-ec2-az2
+
+  StickinessDurationSeconds:
+    Type: Number
+    Default: 120
+    MinValue: 1
+    MaxValue: 604800
+    Description: Target group stickiness duration in seconds (1 to 604800)
+
+Resources:
+  V1TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: v1-tg
+      Protocol: HTTP
+      Port: 80
+      TargetType: instance
+      VpcId: !Ref VpcId
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 10
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      Targets:
+        - Id: !Ref Instance1Id
+          Port: 80
+        - Id: !Ref Instance2Id
+          Port: 80
+      Tags:
+        - Key: Name
+          Value: v1-tg
+        - Key: Project
+          Value: SAA-ALB-Project2
+
+  V2TargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: v2-tg
+      Protocol: HTTP
+      Port: 80
+      TargetType: instance
+      VpcId: !Ref VpcId
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 10
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      Targets:
+        - Id: !Ref Instance1Id
+          Port: 80
+        - Id: !Ref Instance2Id
+          Port: 80
+      Tags:
+        - Key: Name
+          Value: v2-tg
+        - Key: Project
+          Value: SAA-ALB-Project2
+
+  CanaryWeightedListenerRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    DependsOn:
+      - V1TargetGroup
+      - V2TargetGroup
+    Properties:
+      ListenerArn: !Ref ListenerArn
+      Priority: 50
+      Conditions:
+        - Field: path-pattern
+          PathPatternConfig:
+            Values:
+              - /canary/*
+      Actions:
+        - Type: forward
+          ForwardConfig:
+            TargetGroupStickinessConfig:
+              Enabled: true
+              DurationSeconds: !Ref StickinessDurationSeconds
+            TargetGroups:
+              - TargetGroupArn: !Ref V1TargetGroup
+                Weight: 80
+              - TargetGroupArn: !Ref V2TargetGroup
+                Weight: 20
+
+Outputs:
+  V1TargetGroupArn:
+    Description: ARN of v1-tg
+    Value: !Ref V1TargetGroup
+
+  V2TargetGroupArn:
+    Description: ARN of v2-tg
+    Value: !Ref V2TargetGroup
+
+  CanaryRuleArn:
+    Description: ARN of Priority 50 /canary/* listener rule
+    Value: !Ref CanaryWeightedListenerRule

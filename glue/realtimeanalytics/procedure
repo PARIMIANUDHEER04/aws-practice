@@ -1,0 +1,10 @@
+Your Architecture Breakdown:
+The Producer (Source): This is your application, a script, or IoT devices generating live data events (like clickstream data, logs, or transactions) and sending them continuously to the stream.
+
+Amazon Kinesis Data Stream: Acts as the high-throughput real-time ingestion buffer, holding the incoming records securely in order.
+
+Amazon Kinesis Data Firehose: Listens to the Kinesis Stream, automatically batches the incoming messages together (based on size or time, like every 1 MB or every 60 seconds), and dumps them efficiently into your S3 Data Lake. (The best part? Firehose manages this entirely out-of-the-box without requiring you to write custom code or run servers!)
+
+S3 Data Lake: Stores the raw stream files (usually compressed as Parquet or JSON) in structured S3 folders.
+
+AWS Glue Data Catalog & Athena / Glue ETL: Once the data lands in S3, a Glue Crawler or catalog table indexes it, allowing you to run instant SQL queries in Athena or pass it to Glue ETL for deeper data transformations.

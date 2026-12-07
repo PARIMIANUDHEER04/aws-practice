@@ -1,0 +1,125 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'SAA-C03 Project 1: Create Private Subnets, Private Route Table, DB Subnet Group, and Security Group'
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Default: "vpc-003b8230d6d493641"
+    Description: "Your existing VPC ID"
+
+  PrivateSubnet1Cidr:
+    Type: String
+    Default: "172.31.128.0/20"
+    Description: "CIDR block for Private Subnet 1"
+
+  PrivateSubnet2Cidr:
+    Type: String
+    Default: "172.31.144.0/20"
+    Description: "CIDR block for Private Subnet 2"
+
+  PrivateSubnet3Cidr:
+    Type: String
+    Default: "172.31.160.0/20"
+    Description: "CIDR block for Private Subnet 3"
+
+Resources:
+  # 1. Custom Private Route Table (No Internet Gateway route = completely isolated/private)
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VpcId
+      Tags:
+        - Key: Name
+          Value: "rds-p1-private-rt"
+
+  # 2. Private Subnet 1 in AZ 1
+  PrivateSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VpcId
+      CidrBlock: !Ref PrivateSubnet1Cidr
+      AvailabilityZone: !Select [ 0, !GetAZs '' ]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: "rds-p1-private-subnet-1"
+
+  # 3. Private Subnet 2 in AZ 2
+  PrivateSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VpcId
+      CidrBlock: !Ref PrivateSubnet2Cidr
+      AvailabilityZone: !Select [ 1, !GetAZs '' ]
+      Tags:
+        - Key: Name
+          Value: "rds-p1-private-subnet-2"
+
+  # 4. Private Subnet 3 in AZ 3
+  PrivateSubnet3:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VpcId
+      CidrBlock: !Ref PrivateSubnet3Cidr
+      AvailabilityZone: !Select [ 2, !GetAZs '' ]
+      Tags:
+        - Key: Name
+          Value: "rds-p1-private-subnet-3"
+
+  # Associate Private Subnet 1 with Private Route Table
+  Subnet1Association:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet1
+      RouteTableId: !Ref PrivateRouteTable
+
+  # Associate Private Subnet 2 with Private Route Table
+  Subnet2Association:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet2
+      RouteTableId: !Ref PrivateRouteTable
+
+  # Associate Private Subnet 3 with Private Route Table
+  Subnet3Association:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet3
+      RouteTableId: !Ref PrivateRouteTable
+
+  # 5. DB Subnet Group required for Multi-AZ RDS spanning the new private subnets
+  RDSDBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties: 
+      DBSubnetGroupDescription: "DB Subnet group using secure private subnets for SAA Project 1"
+      DBSubnetGroupName: "rds-p1-subnet-group"
+      SubnetIds: 
+        - !Ref PrivateSubnet1
+        - !Ref PrivateSubnet2
+        - !Ref PrivateSubnet3
+
+  # 6. Database Security Group restricting access to PostgreSQL from within the VPC
+  RDSSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: "rds-p1-db-sg"
+      GroupDescription: "Security group for RDS PostgreSQL restricting access to VPC range"
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          CidrIp: 172.31.0.0/16
+          Description: "Allow PostgreSQL traffic from internal VPC"
+      Tags:
+        - Key: Name
+          Value: "rds-p1-db-sg"
+
+Outputs:
+  DBSubnetGroupNameOutput:
+    Description: "The created DB Subnet Group Name"
+    Value: !Ref RDSDBSubnetGroup
+
+  RDSSecurityGroupIdOutput:
+    Description: "The created RDS Security Group ID"
+    Value: !Ref RDSSecurityGroup

@@ -1,0 +1,97 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  SAA-C03 Project 3: Continuous Compliance Auditing with AWS Config.
+  Sets up AWS Config Recorder, S3 storage, and the managed restricted-ssh rule.
+
+Resources:
+
+  # ------------------------------------------------------------
+  # 1. S3 Bucket for AWS Config Logs and Snapshots
+  # ------------------------------------------------------------
+  ConfigBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub 'aws-config-bucket-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  ConfigBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ConfigBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AWSConfigBucketPermissionsCheck
+            Effect: Allow
+            Principal:
+              Service: config.amazonaws.com
+            Action: 's3:GetBucketAcl'
+            Resource: !GetAtt ConfigBucket.Arn
+          - Sid: AWSConfigBucketDelivery
+            Effect: Allow
+            Principal:
+              Service: config.amazonaws.com
+            Action: 's3:PutObject'
+            Resource: !Sub '${ConfigBucket.Arn}/AWSLogs/${AWS::AccountId}/Config/*'
+            Condition:
+              StringEquals:
+                's3:x-amz-acl': 'bucket-owner-full-control'
+
+  # ------------------------------------------------------------
+  # 2. IAM Role for AWS Config
+  # ------------------------------------------------------------
+  ConfigRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: config.amazonaws.com
+            Action: 'sts:AssumeRole'
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWS_ConfigRole
+
+  # ------------------------------------------------------------
+  # 3. Configuration Recorder & Delivery Channel
+  # ------------------------------------------------------------
+  ConfigRecorder:
+    Type: AWS::Config::ConfigurationRecorder
+    Properties:
+      Name: default-config-recorder
+      RoleARN: !GetAtt ConfigRole.Arn
+      RecordingGroup:
+        AllSupported: true
+        IncludeGlobalResourceTypes: true
+
+  ConfigDeliveryChannel:
+    Type: AWS::Config::DeliveryChannel
+    DependsOn: ConfigRecorder
+    Properties:
+      S3BucketName: !Ref ConfigBucket
+
+  # ------------------------------------------------------------
+  # 4. Managed AWS Config Rule: Restricted SSH
+  # ------------------------------------------------------------
+  RestrictedSshRule:
+    Type: AWS::Config::ConfigRule
+    DependsOn: ConfigRecorder
+    Properties:
+      ConfigRuleName: restricted-ssh-rule
+      Description: Checks whether security groups that are in use do not allow unrestricted incoming SSH traffic (port 22).
+      Source:
+        Owner: AWS
+        SourceIdentifier: RESTRICTED_INCOMING_SSH
+
+Outputs:
+  ConfigBucketName:
+    Description: S3 Bucket storing AWS Config logs.
+    Value: !Ref ConfigBucket
+  ConfigRuleStatus:
+    Description: Deployed AWS Config rule checking for public port 22.
+    Value: !Ref RestrictedSshRule

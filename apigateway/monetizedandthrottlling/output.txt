@@ -1,0 +1,20 @@
+curl -i https://q3z5skivm3.execute-api.us-east-1.amazonaws.com/prod
+HTTP/2 403 
+date: Fri, 23 Oct 2026 07:59:29 GMT
+content-type: application/json
+content-length: 42
+x-amzn-requestid: 9f5d3f9d-58b6-4b24-84b7-e21017741382
+x-amzn-errortype: MissingAuthenticationTokenException
+x-amz-apigw-id: FsALWEB_oAMEpZQ=
+no auth
+
+
+
+
+curl -i -H "x-api-key: tlBEDHGIig2FNs7LTaxcv51QOxU7SbfZ2bjHU8FN" https://q3z5skivm3.execute-api.us-east-1.amazonaws.com/prod/data
+HTTP/2 200 
+date: Fri, 23 Oct 2026 08:02:02 GMT
+content-type: application/json
+content-length: 0
+x-amzn-requestid: b267d242-c1ce-4c98-af7e-d765c4e070c2
+x-amz-apigw-id: FsAjLEnSoAMETpw=

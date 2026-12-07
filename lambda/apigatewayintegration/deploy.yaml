@@ -1,0 +1,102 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'CloudFormation Template for Synchronous Lambda + API Gateway HTTP API'
+
+Resources:
+  # 1. IAM Execution Role for Lambda
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+  # 2. Lambda Function
+  DvaSyncDemoLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: dva-sync-demo
+      Runtime: python3.11
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Timeout: 15
+      MemorySize: 128
+      Code:
+        ZipFile: |
+          import json
+
+          def lambda_handler(event, context):
+              print(f"Received event: {json.dumps(event)}")
+              
+              # Extract query string parameters safely
+              params = event.get('queryStringParameters') or {}
+              name = params.get('name', 'Developer')
+              
+              response_body = {
+                  "message": f"Hello, {name}! Welcome to AWS Certified Developer Associate training.",
+                  "inputReceived": event
+              }
+              
+              return {
+                  "statusCode": 200,
+                  "headers": {
+                      "Content-Type": "application/json"
+                  },
+                  "body": json.dumps(response_body)
+              }
+
+  # 3. API Gateway HTTP API
+  MyHttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: dva-http-api
+      ProtocolType: HTTP
+      Description: "HTTP API for DVA-C02 Sync Lab"
+
+  # 4. API Gateway Integration with Lambda
+  LambdaIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref MyHttpApi
+      IntegrationType: AWS_PROXY
+      Integration，$FormatVersion: "2.0" # Not needed, handled below
+      IntegrationMethod: POST
+      PayloadFormatVersion: "2.0"
+      IntegrationUri: !Sub "arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${DvaSyncDemoLambda.Arn}/invocations"
+
+  # 5. API Gateway Route (GET /greet)
+  ApiRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref MyHttpApi
+      RouteKey: 'GET /greet'
+      Target: !Sub "integrations/${LambdaIntegration}"
+
+  # 6. Default Stage (Auto-deployed)
+  ApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref MyHttpApi
+      StageName: '$default'
+      AutoDeploy: true
+
+  # 7. Lambda Resource Policy Permission for API Gateway
+  ApiGatewayLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref DvaSyncDemoLambda
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${MyHttpApi}/*/*/greet"
+
+Outputs:
+  ApiEndpointUrl:
+    Description: "Copy this URL and append /greet?name=YourName to test it"
+    Value: !Sub "https://${MyHttpApi}.execute-api.${AWS::Region}.amazonaws.com/greet?name=Alice"

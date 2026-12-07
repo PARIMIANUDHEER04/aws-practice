@@ -1,0 +1,63 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Project 2 - Hybrid Cloud DNS Architecture (Private Hosted Zone & Inbound Resolver Endpoint)
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: The VPC ID where private DNS and resolver endpoints will be deployed.
+  SubnetId1:
+    Type: AWS::EC2::Subnet::Id
+    Description: First subnet ID for the Inbound Resolver Endpoint ENI.
+  SubnetId2:
+    Type: AWS::EC2::Subnet::Id
+    Description: Second subnet ID for the Inbound Resolver Endpoint ENI.
+  ResolverSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Security group allowing inbound TCP/UDP port 53 from your on-premises network.
+  InternalDomainName:
+    Type: String
+    Default: "internal.coign.cloud"
+    Description: The private domain namespace for your internal workloads.
+
+Resources:
+  # 1. Private Hosted Zone
+  PrivateHostedZone:
+    Type: AWS::Route53::HostedZone
+    Properties:
+      Name: !Ref InternalDomainName
+      VPCs:
+        - VPCId: !Ref VpcId
+          VPCRegion: !Sub "${AWS::Region}"
+      HostedZoneConfig:
+        Comment: Private Hosted Zone for hybrid cloud internal workloads
+
+  # 2. Example Internal DNS A Record
+  DatabaseInternalRecord:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref PrivateHostedZone
+      Name: !Sub "db.${InternalDomainName}"
+      Type: A
+      TTL: '300'
+      ResourceRecords:
+        - "10.0.1.50"
+
+  # 3. Route 53 Inbound Resolver Endpoint
+  InboundResolverEndpoint:
+    Type: AWS::Route53Resolver::ResolverEndpoint
+    Properties:
+      Direction: INBOUND
+      Name: "onprem-inbound-resolver"
+      SecurityGroupIds:
+        - !Ref ResolverSecurityGroupId
+      IpAddresses:
+        - SubnetId: !Ref SubnetId1
+        - SubnetId: !Ref SubnetId2
+
+Outputs:
+  PrivateHostedZoneId:
+    Description: Route 53 Private Hosted Zone ID
+    Value: !Ref PrivateHostedZone
+  InboundResolverEndpointId:
+    Description: Route 53 Inbound Resolver Endpoint ID
+    Value: !Ref InboundResolverEndpoint

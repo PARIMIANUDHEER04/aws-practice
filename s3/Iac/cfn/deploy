@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+
+echo "Deploy via CFN"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$SCRIPT_DIR/../../../.env.aws"
+
+aws cloudformation deploy --template-file "$SCRIPT_DIR/template.yaml"  --stack-name newStack

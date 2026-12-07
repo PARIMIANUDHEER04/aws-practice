@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+
+echo "this is list buckets"
+
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$SCRIPT_DIR/../../.env.aws"
+
+aws s3 ls 

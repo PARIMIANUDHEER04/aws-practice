@@ -1,0 +1,105 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SAA Practice - Monetized REST API with API Keys, Usage Plans, and Caching
+
+Resources:
+  # 1. REST API Definition
+  MyRestApi:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: PartnerDataAPI
+      Description: Monetized Partner API with Caching and Throttling
+      EndpointConfiguration:
+        Types:
+          - REGIONAL
+
+  # 2. Resource Path (/data)
+  DataResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref MyRestApi
+      ParentId: !GetAtt MyRestApi.RootResourceId
+      PathPart: data
+
+  # 3. GET Method on /data with API Key Required = True
+  GetDataMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref MyRestApi
+      ResourceId: !Ref DataResource
+      HttpMethod: GET
+      AuthorizationType: NONE
+      ApiKeyRequired: true
+      MethodResponses:
+        - StatusCode: '200'
+          ResponseModels:
+            'application/json': 'Empty'
+      Integration:
+        Type: MOCK
+        IntegrationResponses:
+          - StatusCode: '200'
+            ResponseTemplates:
+              'application/json': '{"message": "Success! Partner data retrieved.", "status": "cached-or-fresh"}'
+        RequestTemplates:
+          'application/json': '{"statusCode": 200}'
+
+  # 4. Deployment of the API
+  ApiDeployment:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn:
+      - GetDataMethod
+    Properties:
+      RestApiId: !Ref MyRestApi
+
+  # 5. Production Stage with Caching Enabled
+  ApiStage:
+    Type: AWS::ApiGateway::Stage
+    Properties:
+      RestApiId: !Ref MyRestApi
+      DeploymentId: !Ref ApiDeployment
+      StageName: prod
+      CacheClusterEnabled: true
+      CacheClusterSize: '0.5'
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          CachingEnabled: true
+          CacheTtlInSeconds: 300
+
+  # 6. API Key for Partner A
+  PartnerApiKey:
+    Type: AWS::ApiGateway::ApiKey
+    Properties:
+      Name: PartnerA-Key
+      Enabled: true
+      StageKeys:
+        - RestApiId: !Ref MyRestApi
+          StageName: !Ref ApiStage
+
+  # 7. Usage Plan (Throttling & Quota)
+  BronzeUsagePlan:
+    Type: AWS::ApiGateway::UsagePlan
+    Properties:
+      UsagePlanName: BronzeTier
+      Description: Basic usage plan with rate limiting (5 RPS)
+      Throttle:
+        RateLimit: 5
+        BurstLimit: 10
+      Quota:
+        Limit: 1000
+        Period: MONTH
+      ApiStages:
+        - ApiId: !Ref MyRestApi
+          Stage: !Ref ApiStage
+
+  # 8. Link API Key to the Usage Plan
+  UsagePlanKeyAssociation:
+    Type: AWS::ApiGateway::UsagePlanKey
+    Properties:
+      KeyId: !Ref PartnerApiKey
+      KeyType: API_KEY
+      UsagePlanId: !Ref BronzeUsagePlan
+
+Outputs:
+  ApiInvokeUrl:
+    Description: REST API Invoke URL for GET /data
+    Value: !Sub 'https://${MyRestApi}.execute-api.${AWS::Region}.amazonaws.com/prod/data'

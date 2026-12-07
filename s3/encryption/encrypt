@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+
+echo "create bucekt"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$SCRIPT_DIR/../../.env.aws"
+
+# aws s3 mb s3://encryption-check-vrv
+
+# echo "hello world" > hello.txt
+
+aws s3 cp hello.txt s3://encryption-check-vrv/
+
+#using the kms 
+
+aws s3api put-object \
+  --bucket encryption-check-vrv \
+  --key hello1.txt \
+  --body hello.txt \
+  --server-side-encryption aws:kms
+
+#using the sse-c cmd
+
+# 1. Define your key as a variable
+# Save the key into a temporary local file
+echo "nS8pT7hW6vM1kXz9Y2bC4fR8jK3qN5s7V9uW1xZ3aB4=" > sse.key
+
+# Upload using the key file path
+aws s3 cp hello.txt s3://encryption-check-vrv/hello3.txt \
+  --sse-c AES256 \
+  --sse-c-key fileb://ssec.key
+
+# Clean up the key file for security
+rm sse.key

@@ -1,0 +1,113 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  SAA-C03 NLB Project 2: Two Elastic IPs mapped to subnets in vpc-003b8230d6d493641,
+  TCP:80 target group, and TLS:443 listener using an ACM certificate.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Default: vpc-003b8230d6d493641
+  Subnet1Id:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subnet ID in AZ 1 (for example in ap-south-1a)
+  Subnet2Id:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subnet ID in AZ 2 (for example in ap-south-1b)
+  Instance1Id:
+    Type: AWS::EC2::Instance::Id
+    Default: i-0b441a7fd2c55848c
+  Instance2Id:
+    Type: AWS::EC2::Instance::Id
+    Default: i-0b0431b1c8aa24eb0
+  AcmCertificateArn:
+    Type: String
+    Description: ACM certificate ARN in ap-south-1 for the TLS:443 listener
+  LoadBalancerName:
+    Type: String
+    Default: saa-nlb-tls-lab
+  TargetGroupName:
+    Type: String
+    Default: nlb-project2-tcp80-tg
+  EnableCrossZone:
+    Type: String
+    Default: "false"
+    AllowedValues:
+      - "true"
+      - "false"
+
+Resources:
+  EipSubnet1:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${LoadBalancerName}-eip-1"
+
+  EipSubnet2:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${LoadBalancerName}-eip-2"
+
+  NlbTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Ref TargetGroupName
+      TargetType: instance
+      Protocol: TCP
+      Port: 80
+      VpcId: !Ref VpcId
+      HealthCheckProtocol: TCP
+      HealthCheckIntervalSeconds: 10
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 2
+      Targets:
+        - Id: !Ref Instance1Id
+          Port: 80
+        - Id: !Ref Instance2Id
+          Port: 80
+
+  NetworkLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    DependsOn:
+      - EipSubnet1
+      - EipSubnet2
+    Properties:
+      Name: !Ref LoadBalancerName
+      Type: network
+      Scheme: internet-facing
+      IpAddressType: ipv4
+      SubnetMappings:
+        - SubnetId: !Ref Subnet1Id
+          AllocationId: !GetAtt EipSubnet1.AllocationId
+        - SubnetId: !Ref Subnet2Id
+          AllocationId: !GetAtt EipSubnet2.AllocationId
+      LoadBalancerAttributes:
+        - Key: load_balancing.cross_zone.enabled
+          Value: !Ref EnableCrossZone
+
+  TlsListener443:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref NetworkLoadBalancer
+      Protocol: TLS
+      Port: 443
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates:
+        - CertificateArn: !Ref AcmCertificateArn
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref NlbTargetGroup
+
+Outputs:
+  NlbDnsName:
+    Value: !GetAtt NetworkLoadBalancer.DNSName
+  ElasticIp1:
+    Value: !Ref EipSubnet1
+  ElasticIp2:
+    Value: !Ref EipSubnet2
+  TargetGroupArn:
+    Value: !Ref NlbTargetGroup

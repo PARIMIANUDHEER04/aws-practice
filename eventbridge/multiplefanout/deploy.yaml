@@ -1,0 +1,95 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Project 1: Multi-Service Fan-Out & Content-Based Filtering 
+  using Amazon EventBridge, SNS, and SQS.
+
+Resources:
+  # 1. Custom Event Bus
+  OrderEventBus:
+    Type: AWS::Events::EventBus
+    Properties:
+      Name: OrderEventBus
+
+  # 2. SNS Topic for High-Value Order Alerts
+  OrderAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: OrderAlertsTopic
+
+  # SNS Topic Policy allowing EventBridge to publish
+  OrderAlertsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref OrderAlertsTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: TrustEventBridgeToPublish
+            Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref OrderAlertsTopic
+
+  # 3. SQS Queue for Background Processing Workers
+  OrderProcessingQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: OrderProcessingQueue
+
+  # SQS Queue Policy allowing EventBridge to send messages
+  OrderProcessingQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref OrderProcessingQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: TrustEventBridgeToSendMessage
+            Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt OrderProcessingQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !GetAtt HighValueOrderRule.Arn
+
+  # 4. EventBridge Rule with Content-Based Filtering & Dual Targets (Fan-out)
+  HighValueOrderRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: HighValueOrderRule
+      EventBusName: !Ref OrderEventBus
+      State: ENABLED
+      Description: "Filters orders where status is PLACED and total_amount > 500"
+      EventPattern:
+        source:
+          - "com.ecommerce.orders"
+        detail-type:
+          - "OrderPlaced"
+        detail:
+          status:
+            - "PLACED"
+          total_amount:
+            - numeric:
+                - ">"
+                - 500
+      Targets:
+        - Id: "SNSTarget"
+          Arn: !Ref OrderAlertsTopic
+        - Id: "SQSTarget"
+          Arn: !GetAtt OrderProcessingQueue.Arn
+
+Outputs:
+  EventBusName:
+    Description: Name of the custom EventBridge bus
+    Value: !Ref OrderEventBus
+  SNSArn:
+    Description: ARN of the SNS Alert Topic
+    Value: !Ref OrderAlertsTopic
+  SQSUrl:
+    Description: URL of the SQS Processing Queue
+    Value: !Ref OrderProcessingQueue

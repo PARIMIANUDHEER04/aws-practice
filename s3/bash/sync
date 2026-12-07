@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+
+echo "this is sync"
+
+set -e
+
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$SCRIPT_DIR/../../.env.aws"
+
+if [ -z "$1" ]; then
+    echo "Usage: $0 <bucket-name>"
+    exit 1
+fi
+
+BUCKET_NAME="$1"
+
+if [ -d "temp" ]; then
+    rm -rf temp
+fi
+
+mkdir -p temp
+
+NUM_FILES=$((RANDOM % 6 + 5))
+
+for ((i=1; i<=NUM_FILES; i++)); do
+    FILE="temp/file_$RANDOM.txt"
+
+    cat > "$FILE" << EOF
+This is random file $i
+Created at: $(date)
+Random number: $RANDOM
+EOF
+done
+
+echo "Created $NUM_FILES files in ./temp"
+
+aws s3 sync temp s3://$BUCKET_NAME/files

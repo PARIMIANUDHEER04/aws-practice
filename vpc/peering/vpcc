@@ -1,0 +1,191 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: VPCC - Public VPC with EC2 using AWS Systems Manager Session Manager
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t2.micro
+      - t3.micro
+      - t3.small
+      - t3.medium
+
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Resources:
+
+# ==================================================
+# VPC
+# ==================================================
+
+  VPCC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.2.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: VPCC
+
+# ==================================================
+# Internet Gateway
+# ==================================================
+
+  InternetGatewayC:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: InternetGatewayC
+
+  AttachGatewayC:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPCC
+      InternetGatewayId: !Ref InternetGatewayC
+
+# ==================================================
+# Public Subnet
+# ==================================================
+
+  PublicSubnetC:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPCC
+      AvailabilityZone: ap-south-1a
+      CidrBlock: 10.2.1.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: PublicSubnetC
+
+# ==================================================
+# Route Table
+# ==================================================
+
+  PublicRouteTableC:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPCC
+      Tags:
+        - Key: Name
+          Value: PublicRouteTableC
+
+  DefaultRouteC:
+    Type: AWS::EC2::Route
+    DependsOn: AttachGatewayC
+    Properties:
+      RouteTableId: !Ref PublicRouteTableC
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGatewayC
+
+  PublicSubnetRouteAssociationC:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PublicRouteTableC
+      SubnetId: !Ref PublicSubnetC
+
+# ==================================================
+# Security Group
+# ==================================================
+
+  EC2SecurityGroupC:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow HTTP
+      VpcId: !Ref VPCC
+
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+
+      Tags:
+        - Key: Name
+          Value: EC2SecurityGroupC
+
+# ==================================================
+# IAM Role
+# ==================================================
+
+  EC2RoleC:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: EC2RoleC
+
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - ec2.amazonaws.com
+            Action:
+              - sts:AssumeRole
+
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+      Tags:
+        - Key: Name
+          Value: EC2RoleC
+
+# ==================================================
+# Instance Profile
+# ==================================================
+
+  EC2InstanceProfileC:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: EC2InstanceProfileC
+      Roles:
+        - !Ref EC2RoleC
+
+# ==================================================
+# EC2 Instance
+# ==================================================
+
+  EC2C:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      SubnetId: !Ref PublicSubnetC
+      SecurityGroupIds:
+        - !Ref EC2SecurityGroupC
+      IamInstanceProfile: !Ref EC2InstanceProfileC
+
+      Tags:
+        - Key: Name
+          Value: EC2C
+
+Outputs:
+
+  VPCCId:
+    Description: VPCC ID
+    Value: !Ref VPCC
+
+  PublicSubnetCId:
+    Description: Public Subnet C ID
+    Value: !Ref PublicSubnetC
+
+  EC2InstanceId:
+    Description: EC2 Instance ID
+    Value: !Ref EC2C
+
+  PublicIP:
+    Description: Public IP Address
+    Value: !GetAtt EC2C.PublicIp
+
+  PublicDNS:
+    Description: Public DNS Name
+    Value: !GetAtt EC2C.PublicDnsName

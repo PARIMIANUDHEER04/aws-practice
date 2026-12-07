@@ -1,0 +1,21 @@
+created EC2 Instance Connect Endpoint (EICE)
+
+-deployed the stack
+-created EC2 Instance Connect Endpoint (EICE) in the UI
+- com.amazonaws.<region>.ec2-instance-connect
+
+logged in into ec2 instance private end point option
+
+verified the intial failure aws s3 ls -- was hanging the cmd
+
+created the gateway end ppoint for s3 com.amazonaws.ap-south-1.s3
+
+worked after testing
+
+aws s3 ls
+2026-07-25 10:40:34 cf-templates-10z2kf12wa93f-ap-south-1
+2026-07-04 13:46:45 encryption-check-vrv
+
+
+
+""" for eice endpoitn may inbound port 22 rerquired for vpc"""

@@ -1,0 +1,146 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Step Functions Parallel Workflow with Lambda and SES v2 using JSONata
+
+Parameters:
+  VerifiedEmailAddress:
+    Type: String
+    Description: Your verified Amazon SES email address (used for both sender and recipient)
+
+Resources:
+  # 1. Lambda Execution Role
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+  # 2. Lambda Function
+  OrderProcessorLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: StepFunctionsOrderProcessorLab
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Runtime: python3.11
+      Code:
+        ZipFile: |
+          def lambda_handler(event, context):
+              print("Received event:", event)
+              return {
+                  "status": "APPROVED",
+                  "orderId": "ORD-998877",
+                  "totalAmount": 149.99
+              }
+
+  # 3. Step Functions Execution Role (Includes Lambda, X-Ray, and SESv2 Permissions)
+  StepFunctionsExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: states.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: StepFunctionsExecutionPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource: !GetAtt OrderProcessorLambda.Arn
+              - Effect: Allow
+                Action:
+                  - sesv2:SendEmail
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                  - xray:GetSamplingRules
+                  - xray:GetSamplingTargets
+                Resource: "*"
+
+  # 4. Step Functions State Machine (JSONata)
+  ParallelStateMachine:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineName: ParallelLambdaSesLabMachine
+      RoleArn: !GetAtt StepFunctionsExecutionRole.Arn
+      QueryLanguage: JSONata
+      DefinitionString: !Sub |
+        {
+          "Comment": "E-Commerce Checkout Pipeline using Parallel States and JSONata",
+          "StartAt": "Parallel",
+          "States": {
+            "Parallel": {
+              "Type": "Parallel",
+              "End": true,
+              "Branches": [
+                {
+                  "StartAt": "Lambda Invoke",
+                  "States": {
+                    "Lambda Invoke": {
+                      "Type": "Task",
+                      "Resource": "arn:aws:states:::lambda:invoke",
+                      "Output": "{% $states.result.Payload %}",
+                      "Arguments": {
+                        "Payload": "{% $states.input %}",
+                        "FunctionName": "${OrderProcessorLambda}"
+                      },
+                      "End": true
+                    }
+                  }
+                },
+                {
+                  "StartAt": "SendEmail",
+                  "States": {
+                    "SendEmail": {
+                      "Type": "Task",
+                      "Resource": "arn:aws:states:::aws-sdk:sesv2:sendEmail",
+                      "Arguments": {
+                        "FromEmailAddress": "${VerifiedEmailAddress}",
+                        "Destination": {
+                          "ToAddresses": [
+                            "${VerifiedEmailAddress}"
+                          ]
+                        },
+                        "Content": {
+                          "Simple": {
+                            "Subject": {
+                              "Data": "Order Confirmation - Parallel Lab"
+                            },
+                            "Body": {
+                              "Text": {
+                                "Data": "Your order has been processed concurrently via Step Functions parallel branching!"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "End": true
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+
+Outputs:
+  StateMachineArn:
+    Description: ARN of the Step Functions State Machine
+    Value: !Ref ParallelStateMachine
+  LambdaFunctionName:
+    Description: Name of the Lambda Function
+    Value: !Ref OrderProcessorLambda

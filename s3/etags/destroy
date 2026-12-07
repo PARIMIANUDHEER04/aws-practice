@@ -1,0 +1,13 @@
+
+
+#!/usr/bin/env bash
+
+echo "terraform"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$SCRIPT_DIR/../../.env.aws"
+
+terraform init
+
+terraform destroy -auto-approve

@@ -1,0 +1,81 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  SAA-C03 Project 3: HTTPS:443 listener with imported ACM certificate,
+  port 443 ingress on alb-lab-sg, and HTTP:80 default 301 redirect to HTTPS.
+
+Parameters:
+  LoadBalancerArn:
+    Type: String
+    Description: ARN of existing Application Load Balancer (saa-alb-lab)
+
+  HttpListenerArn:
+    Type: String
+    Description: ARN of existing HTTP:80 listener on saa-alb-lab
+
+  DefaultTargetGroupArn:
+    Type: String
+    Description: ARN of existing target group (for example web-tg) for HTTPS:443 default action
+
+  AlbSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Existing security group ID for alb-lab-sg
+
+  CertificateArn:
+    Type: String
+    Default: arn:aws:acm:ap-south-1:000000000000:certificate/cf96d373-4651-44a7-9c72-f4de697857a1
+    Description: ACM certificate ARN in ap-south-1 for HTTPS:443 listener
+
+  SslPolicy:
+    Type: String
+    Default: ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09
+    Description: TLS security policy for HTTPS:443 listener
+
+Resources:
+  AllowHttpsPort443Ingress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref AlbSecurityGroupId
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      CidrIp: 0.0.0.0/0
+      Description: Allow inbound HTTPS traffic from clients to ALB
+
+  HttpsListener443:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    DependsOn: AllowHttpsPort443Ingress
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancerArn
+      Protocol: HTTPS
+      Port: 443
+      SslPolicy: !Ref SslPolicy
+      Certificates:
+        - CertificateArn: !Ref CertificateArn
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref DefaultTargetGroupArn
+
+  HttpListener301Redirect:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancerArn
+      Protocol: HTTP
+      Port: 80
+      DefaultActions:
+        - Type: redirect
+          RedirectConfig:
+            Protocol: HTTPS
+            Port: "443"
+            Host: "#{host}"
+            Path: "/#{path}"
+            Query: "#{query}"
+            StatusCode: HTTP_301
+
+Outputs:
+  HttpsListenerArn:
+    Description: ARN of the HTTPS:443 listener
+    Value: !Ref HttpsListener443
+
+  HttpListenerArn:
+    Description: ARN of the HTTP:80 listener configured with 301 redirect
+    Value: !Ref HttpListener301Redirect

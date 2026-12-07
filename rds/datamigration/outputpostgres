@@ -1,0 +1,21 @@
+SSL connection (protocol: TLSv1.3, cipher: TLS_AES_256_GCM_SHA384, compression: off)
+Type "help" for help.
+
+postgres=> SELECT * FROM inventory.items WHERE id = 11;
+ERROR:  column "id" does not exist
+LINE 1: SELECT * FROM inventory.items WHERE id = 11;
+                                            ^
+postgres=> SELECT * FROM inventory.items;
+ item_id | item_name  
+---------+------------
+       1 | Laptop
+       2 | Monitor
+       3 | Keyboard
+       4 | Mouse
+       5 | Headphones
+       6 | Laptop
+       7 | Monitor
+       8 | Keyboard
+       9 | Mouse
+      10 | Headphones
+(10 rows)

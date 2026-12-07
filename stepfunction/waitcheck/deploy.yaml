@@ -1,0 +1,82 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'DVA-C02 Lab: Step Functions Polling Loop Pattern using JSONata'
+
+Resources:
+  # 1. IAM Execution Role for Step Functions
+  StepFunctionsExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: states.amazonaws.com
+            Action: sts:AssumeRole
+          - Effect: Allow
+            Principal:
+              Service: !Sub "states.${AWS::Region}.amazonaws.com"
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: StepFunctionsXRayPolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                  - xray:GetSamplingRules
+                  - xray:GetSamplingTargets
+                Resource: "*"
+
+  # 2. Step Functions State Machine (JSONata Mode)
+  PollingStateMachine:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineName: PollingLoopLabStateMachine
+      RoleArn: !GetAtt StepFunctionsExecutionRole.Arn
+      #QueryLanguage: JSONata
+      DefinitionString: !Sub |
+        {
+          "Comment": "Polling Loop Pattern Lab using JSONata",
+          "QueryLanguage": "JSONata",
+          "StartAt": "CheckJobStatus",
+          "States": {
+            "CheckJobStatus": {
+              "Type": "Pass",
+              "Parameters": {
+                "jobStatus": "{% $states.input.attemptCount >= 2 ? 'COMPLETED' : 'RUNNING' %}",
+                "attemptCount": "{% $exists($states.input.attemptCount) ? $states.input.attemptCount + 1 : 1 %}"
+              },
+              "Next": "IsJobComplete"
+            },
+            "IsJobComplete": {
+              "Type": "Choice",
+              "Choices": [
+                {
+                  "Condition": "{% $states.input.jobStatus = 'COMPLETED' %}",
+                  "Next": "JobSucceeded"
+                }
+              ],
+              "Default": "WaitABit"
+            },
+            "WaitABit": {
+              "Type": "Wait",
+              "Seconds": 5,
+              "Next": "CheckJobStatus"
+            },
+            "JobSucceeded": {
+              "Type": "Pass",
+              "Result": {
+                "message": "Job finished successfully after polling!"
+              },
+              "End": true
+            }
+          }
+        }
+
+Outputs:
+  StateMachineArn:
+    Description: "Step Functions State Machine ARN"
+    Value: !Ref PollingStateMachine

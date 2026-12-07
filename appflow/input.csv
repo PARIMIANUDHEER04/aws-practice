@@ -1,0 +1,4 @@
+CustomerID,FirstName,LastName,Email,RegistrationDate,CreditCard
+101,John,Doe,john.doe@example.com,2026-01-15,4111-2222-3333-4444
+102,Jane,Smith,jane.smith@example.com,2026-02-10,5500-0000-0000-0004
+103,Alex,Jones,alex.j@example.com,2026-03-01,4000-1234-5678-9010

@@ -1,0 +1,62 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SAA-C03 Project 3 - Advanced Network Interface Management with Secondary ENI and IPs.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Select your VPC ID.
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Select a Subnet (must be in the same AZ where you want the instance and ENI).
+  SecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Select an existing Security Group for the instance and ENI.
+
+Resources:
+  # 1. The Main EC2 Instance
+  ENITestInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageName: Amazon Linux 2023
+      # Using SSM Parameter to fetch latest Amazon Linux 2023 AMI dynamically
+      ImageId: !Sub "{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64}}"
+      InstanceType: t3.micro
+      NetworkInterfaces:
+        - DeviceIndex: '0'
+          SubnetId: !Ref SubnetId
+          GroupSet: 
+            - !Ref SecurityGroupId
+          AssociatePublicIpAddress: true
+      Tags:
+        - Key: Name
+          Value: SAA-ENI-Test-Instance-CFT
+
+  # 2. The Secondary Elastic Network Interface (ENI) with a Secondary Private IP
+  SecondaryENI:
+    Type: AWS::EC2::NetworkInterface
+    Properties:
+      SubnetId: !Ref SubnetId
+      GroupSet:
+        - !Ref SecurityGroupId
+      Description: SAA-Secondary-ENI-CFT
+      # Automatically creates the primary private IP plus 1 secondary private IP on this card
+      SecondaryPrivateIpAddressCount: 1
+      Tags:
+        - Key: Name
+          Value: SAA-Secondary-ENI
+
+  # 3. Attach the Secondary ENI to the EC2 Instance at Device Index 1 (eth1 equivalent)
+  ENIAttachment:
+    Type: AWS::EC2::NetworkInterfaceAttachment
+    Properties:
+      InstanceId: !Ref ENITestInstance
+      NetworkInterfaceId: !Ref SecondaryENI
+      DeviceIndex: '1'
+
+Outputs:
+  InstanceId:
+    Description: The ID of the test EC2 instance
+    Value: !Ref ENITestInstance
+  SecondaryENIId:
+    Description: The ID of the attached secondary network interface
+    Value: !Ref SecondaryENI

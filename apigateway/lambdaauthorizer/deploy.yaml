@@ -1,0 +1,179 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SAA Practice - Secure Mobile Microservice (HTTP API + Lambda Authorizer + Backend Lambda + DynamoDB)
+
+Resources:
+  # 1. DynamoDB Table (userId as partition key so we can easily query user tasks)
+  TasksTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: TasksTable
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: taskId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+        - AttributeName: taskId
+          KeyType: RANGE
+
+  # 2. IAM Role for Lambda Functions
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: DynamoDBReadAccess
+          PolicyStatement:
+            Effect: Allow
+            Action:
+              - dynamodb:Query
+              - dynamodb:GetItem
+            Resource: !GetAtt TasksTable.Arn
+
+  # 3. Custom Lambda Authorizer Function (The Bouncer)
+  AuthorizerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: MyLambdaAuthorizer
+      Handler: index.lambda_handler
+      Runtime: python3.11
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Code:
+        ZipFile: |
+          def lambda_handler(event, context):
+              headers = event.get('headers', {})
+              auth_header = headers.get('authorization', '') or headers.get('Authorization', '')
+              if auth_header == "Bearer my-secret-token-123":
+                  return {
+                      "isAuthorized": True,
+                      "context": {
+                          "userId": "user-from-auth-123"
+                      }
+                  }
+              else:
+                  return {
+                      "isAuthorized": False
+                  }
+
+  # 4. Backend Compute Lambda Function
+  GetTasksFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: GetTasksFunction
+      Handler: index.lambda_handler
+      Runtime: python3.11
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref TasksTable
+      Code:
+        ZipFile: |
+          import json
+          import os
+          import boto3
+          from boto3.dynamodb.conditions import Key
+
+          dynamodb = boto3.resource('dynamodb')
+          table = dynamodb.Table(os.environ.get('TABLE_NAME', 'TasksTable'))
+
+          def lambda_handler(event, context):
+              try:
+                  request_context = event.get('requestContext', {})
+                  authorizer_data = request_context.get('authorizer', {})
+                  user_id = authorizer_data.get('lambda', {}).get('userId') or authorizer_data.get('userId')
+                  
+                  if not user_id:
+                      return {
+                          'statusCode': 401,
+                          'body': json.dumps({'error': 'Unauthorized: No user context found'})
+                      }
+
+                  response = table.query(
+                      KeyConditionExpression=Key('userId').eq(user_id)
+                  )
+                  
+                  return {
+                      'statusCode': 200,
+                      'headers': {'Content-Type': 'application/json'},
+                      'body': json.dumps({
+                          'userId': user_id,
+                          'tasks': response.get('Items', [])
+                      })
+                  }
+              except Exception as e:
+                  return {
+                      'statusCode': 500,
+                      'body': json.dumps({'error': str(e)})
+                  }
+
+  # 5. API Gateway HTTP API (v2)
+  MyHttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: SecureMobileAPI
+      ProtocolType: HTTP
+
+  # 6. Lambda Authorizer Config for API Gateway
+  ApiAuthorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      ApiId: !Ref MyHttpApi
+      AuthorizerType: REQUEST
+      AuthorizerUri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${AuthorizerFunction.Arn}/invocations
+      AuthorizerPayloadFormatVersion: '2.0'
+      EnableSimpleResponses: true
+      IdentitySource:
+        - $request.header.Authorization
+      Name: CustomLambdaAuthorizer
+
+  # 7. HTTP API Integration to Backend Lambda
+  ApiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref MyHttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt GetTasksFunction.Arn
+      PayloadFormatVersion: '2.0'
+
+  # 8. Route Definition with Authorizer Attached
+  GetTasksRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref MyHttpApi
+      RouteKey: 'GET /tasks'
+      AuthorizationType: CUSTOM
+      AuthorizerId: !Ref ApiAuthorizer
+      Target: !Sub integrations/${ApiIntegration}
+
+  # 9. Lambda Permission allowing API Gateway to invoke Backend Lambda
+  ApiGatewayLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref GetTasksFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${MyHttpApi}/*/*/tasks
+
+  # 10. Lambda Permission allowing API Gateway to invoke Authorizer Lambda
+  ApiGatewayAuthorizerPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref AuthorizerFunction
+      Principal: apigateway.amazonaws.com
+
+Outputs:
+  ApiEndpoint:
+    Description: HTTP API Invoke URL
+    Value: !Sub 'https://${MyHttpApi}.execute-api.${AWS::Region}.amazonaws.com/tasks'

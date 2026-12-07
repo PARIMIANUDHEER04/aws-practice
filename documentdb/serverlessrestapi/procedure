@@ -1,0 +1,154 @@
+[ Client Request ] 
+       │ (HTTPS)
+       ▼
+[ Amazon API Gateway ] (Public-facing HTTP API)
+       │ (Proxy Integration)
+       ▼
+[ AWS Lambda Function ] (Deployed in VPC Private Subnets)
+       │ (MongoDB Driver over TLS on port 27017)
+       ▼
+[ Amazon DocumentDB Cluster ] (In Private Subnets, governed by a DB Subnet Group)
+
+
+
+
+
+Step 1: Set Up Your VPC and DB Subnet Group
+Create a Custom VPC:
+
+Set up a VPC with at least 2 Private Subnets (spread across 2 Availability Zones for high availability). No public subnets or NAT gateways are needed if your Lambda only talks to DocumentDB locally.
+
+Create Security Groups:
+
+docdb-sg (Database): Allow Inbound traffic on TCP Port 27017 where the Source is the Lambda's Security Group.
+
+lambda-sg (Compute): No inbound rules required; standard outbound rules.
+
+Create a DB Subnet Group:
+
+In the DocumentDB console, go to Subnet groups -> Create subnet group.
+
+Select your custom VPC and check your Private Subnets. DocumentDB uses this group to deploy its storage and compute nodes securely across your AZs.
+
+Step 2: Deploy DocumentDB & Get Credentials
+Launch your DocumentDB cluster, linking it to your custom VPC, docdb-sg, and your newly created DB Subnet Group.
+
+Set a Master Username and Password (e.g., adminuser / SecurePassword123!).
+
+Note your Cluster Endpoint (e.g., my-cluster.cluster-123456.us-east-1.docdb.amazonaws.com).
+
+Download the mandatory TLS certificate bundle to your local workspace:
+
+Bash
+wget https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+Step 3: Write the Lambda Function Code
+Create a project folder, initialize it, and install the MongoDB driver:
+
+Bash
+mkdir docdb-api && cd docdb-api
+npm init -y
+npm init
+npm install mongodb
+Create index.js:
+
+JavaScript
+const { MongoClient } = require('mongodb');
+
+let cachedDb = null;
+
+async function connectToDatabase() {
+    if (cachedDb) return cachedDb;
+
+    const uri = process.env.MONGODB_URI;
+    const client = new MongoClient(uri, {
+        tls: true,
+        tlsCAFile: `${__dirname}/global-bundle.pem`,
+        replicaSet: 'rs0',
+        readPreference: 'secondaryPreferred',
+        retryWrites: false
+    });
+
+    await client.connect();
+    cachedDb = client.db('ecommerce');
+    return cachedDb;
+}
+
+exports.handler = async (event) => {
+    try {
+        const db = await connectToDatabase();
+        const collection = db.collection('products');
+        const method = event.requestContext?.http?.method || event.httpMethod;
+
+        if (method === 'GET') {
+            const products = await collection.find({}).limit(50).toArray();
+            return {
+                statusCode: 200,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ success: true, data: products })
+            };
+        }
+
+        if (method === 'POST') {
+            const body = JSON.parse(event.body || '{}');
+            const newProduct = {
+                name: body.name || 'Generic Item',
+                price: body.price || 10.00,
+                createdAt: new Date()
+            };
+            const result = await collection.insertOne(newProduct);
+            return {
+                statusCode: 201,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ success: true, insertedId: result.insertedId })
+            };
+        }
+
+        return { statusCode: 405, body: JSON.stringify({ message: 'Method Not Allowed' }) };
+
+    } catch (error) {
+        console.error('Database error:', error);
+        return {
+            statusCode: 500,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ success: false, error: error.message })
+        };
+    }
+};
+Step 4: Package and Deploy to AWS Lambda
+Zip up your deployment package (ensure index.js, global-bundle.pem, and node_modules are included):
+
+Bash
+zip -r function.zip index.js global-bundle.pem node_modules/
+Create your Lambda function in the AWS Console:
+
+Runtime: Node.js 18.x+
+
+VPC Configuration: Attach it to your custom VPC, select your Private Subnets, and choose the lambda-sg Security Group.
+
+Note: Ensure the Lambda Execution Role includes the managed policy AWSLambdaVPCAccessExecutionRole so it can provision local ENIs.
+
+Upload function.zip.
+
+Add your Environment Variable:
+
+Key: MONGODB_URI
+
+Value: mongodb://adminuser:SecurePassword123!@[my-cluster.cluster-123456.us-east-1.docdb.amazonaws.com:27017/?ssl=true](https://my-cluster.cluster-123456.us-east-1.docdb.amazonaws.com:27017/?ssl=true)
+
+Step 5: Attach API Gateway & Test
+Create an HTTP API in Amazon API Gateway.
+
+Integrate it with your Lambda function and add two routes: GET /products and POST /products.
+
+Copy your API Gateway Invoke URL and test it via terminal:
+
+Test POST:
+
+Bash
+curl -X POST https://<api-id>.execute-api.us-east-1.amazonaws.com/products \
+-H "Content-Type: application/json" \
+-d '{"name": "Mechanical Keyboard", "price": 120.00}'
+Test GET:
+
+Bash
+curl https://<api-id>.execute-api.us-east-1.amazonaws.com/products

@@ -1,0 +1,76 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'DVA-C02 Lab: Step Functions Callback Pattern using SQS and JSONata'
+
+Resources:
+  # 1. SQS Queue for approval requests
+  ManagerApprovalQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: ManagerApprovalQueue
+
+  # 2. IAM Role for Step Functions
+  StepFunctionsExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: states.amazonaws.com
+            Action: sts:AssumeRole
+          - Effect: Allow
+            Principal:
+              Service: !Sub "states.${AWS::Region}.amazonaws.com"
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: StepFunctionsSQSXRayPolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                Resource: !GetAtt ManagerApprovalQueue.Arn
+              - Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                  - xray:GetSamplingRules
+                  - xray:GetSamplingTargets
+                Resource: "*"
+
+  # 3. Step Functions State Machine (JSONata Mode)
+  CallbackStateMachine:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineName: CallbackLabStateMachine
+      RoleArn: !GetAtt StepFunctionsExecutionRole.Arn
+      #QueryLanguage: JSONata
+      DefinitionString: !Sub |
+        {
+          "Comment": "Callback Pattern Lab using JSONata",
+          "StartAt": "SendApprovalRequestToSQS",
+          "States": {
+            "SendApprovalRequestToSQS": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::sqs:sendMessage.waitForTaskToken",
+              "Arguments": {
+                "QueueUrl": "${ManagerApprovalQueue}",
+                "MessageBody": {
+                  "InputData": "Order #999 needs manual sign-off",
+                  "TaskToken": "{% $states.context.Task.Token %}"
+                }
+              },
+              "End": true
+            }
+          }
+        }
+
+Outputs:
+  QueueUrl:
+    Description: "SQS Queue URL"
+    Value: !Ref ManagerApprovalQueue
+  StateMachineArn:
+    Description: "Step Functions State Machine ARN"
+    Value: !Ref CallbackStateMachine

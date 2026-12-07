@@ -1,0 +1,76 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'CloudFormation Template for Asynchronous Lambda with Failure Destination'
+
+Resources:
+  # 1. SQS Queue for Failed Events (Lambda Destination)
+  FailedEventsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: dva-failed-events-queue
+
+  # 2. IAM Execution Role for Lambda (includes SQS SendMessage permissions)
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: SqsDestinationPolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                Resource: !GetAtt FailedEventsQueue.Arn
+
+  # 3. Lambda Function
+  DvaAsyncWorkerLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: dva-async-worker
+      Runtime: python3.11
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Timeout: 15
+      MemorySize: 128
+      Code:
+        ZipFile: |
+          import json
+
+          def lambda_handler(event, context):
+              print(f"Processing event asynchronously: {json.dumps(event)}")
+              
+              should_fail = event.get("fail", False)
+              if should_fail:
+                  raise Exception("Intentional failure triggered for async test!")
+                  
+              return {"status": "Successfully processed!"}
+
+  # 4. Asynchronous Configuration & Failure Destination mapping
+  AsyncConfiguration:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref DvaAsyncWorkerLambda
+      Qualifier: '$LATEST'
+      MaximumRetryAttempts: 2
+      DestinationConfig:
+        OnFailure:
+          Destination: !GetAtt FailedEventsQueue.Arn
+
+Outputs:
+  QueueUrl:
+    Description: "SQS Queue URL for checking failed events"
+    Value: !Ref FailedEventsQueue
+  LambdaFunctionName:
+    Description: "Name of the async worker lambda function"
+    Value: !Ref DvaAsyncWorkerLambda

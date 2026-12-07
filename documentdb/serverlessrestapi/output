@@ -1,0 +1,6 @@
+erverlessrestapi % curl -X POST https://gs59bdyjp7.execute-api.ap-south-1.amazonaws.com/products \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Wireless Mechanical Keyboard", "price": 129.99, "category": "Electronics"}'
+{"success": true, "message": "Inserted successfully", "insertedId": "6addb6cb514e271ac82423eb"}%                                                                               
+(.venv) parimianudheer@Parimis-MacBook-Air serverlessrestapi % curl https://gs59bdyjp7.execute-api.ap-south-1.amazonaws.com/products
+{"success": true, "data": [{"name": "Wireless Mechanical Keyboard", "price": 129.99, "category": "Electronics"}]}%      

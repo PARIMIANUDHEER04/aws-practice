@@ -1,0 +1,37 @@
+2026-10-20T06:08:47.385Z
+INIT_START Runtime Version: python:3.11.mainlinev2.v43 Runtime Version ARN: arn:aws:lambda:ap-south-1::runtime:bda37514bdf4363d0c25016df1bb26f0ef78d482e9cf4ae461fb337d49c1e365
+2026-10-20T06:08:47.449Z
+START RequestId: f44ba2ac-7375-415e-acc7-a461c1075c85 Version: $LATEST
+2026-10-20T06:08:47.449Z
+Processing event asynchronously: {"fail": true}
+2026-10-20T06:08:47.449Z
+[ERROR] Exception: Intentional failure triggered for async test! Traceback (most recent call last):   File "/var/task/index.py", line 8, in lambda_handler     raise Exception("Intentional failure triggered for async test!")
+2026-10-20T06:08:47.456Z
+END RequestId: f44ba2ac-7375-415e-acc7-a461c1075c85
+2026-10-20T06:08:47.456Z
+REPORT RequestId: f44ba2ac-7375-415e-acc7-a461c1075c85 Duration: 6.61 ms Billed Duration: 68 ms Memory Size: 128 MB Max Memory Used: 34 MB Init Duration: 60.48 ms
+2026-10-20T06:09:48.610Z
+START RequestId: f44ba2ac-7375-415e-acc7-a461c1075c85 Version: $LATEST
+2026-10-20T06:09:48.615Z
+Processing event asynchronously: {"fail": true}
+2026-10-20T06:09:48.615Z
+[ERROR] Exception: Intentional failure triggered for async test! Traceback (most recent call last):   File "/var/task/index.py", line 8, in lambda_handler     raise Exception("Intentional failure triggered for async test!")
+2026-10-20T06:09:48.616Z
+END RequestId: f44ba2ac-7375-415e-acc7-a461c1075c85
+2026-10-20T06:09:48.616Z
+REPORT RequestId: f44ba2ac-7375-415e-acc7-a461c1075c85 Duration: 5.67 ms Billed Duration: 6 ms Memory Size: 128 MB Max Memory Used: 34 MB
+2026-10-20T06:11:42.783Z
+START RequestId: f44ba2ac-7375-415e-acc7-a461c1075c85 Version: $LATEST
+2026-10-20T06:11:42.784Z
+Processing event asynchronously: {"fail": true}
+2026-10-20T06:11:42.784Z
+[ERROR] Exception: Intentional failure triggered for async test! Traceback (most recent call last):   File "/var/task/index.py", line 8, in lambda_handler     raise Exception("Intentional failure triggered for async test!")
+2026-10-20T06:11:42.796Z
+END RequestId: f44ba2ac-7375-415e-acc7-a461c1075c85
+2026-10-20T06:11:42.796Z
+REPORT RequestId: f44ba2ac-7375-415e-acc7-a461c1075c85 Duration: 11.69 ms Billed Duration: 12 ms Memory Size: 128 MB Max Memory Used: 34 MB
+No newer events at this moment. 
+Auto retry paused.
+ 
+Resume
+ 

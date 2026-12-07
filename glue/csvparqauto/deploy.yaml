@@ -1,0 +1,125 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Independent Data Lake Pipeline with Constant S3 Bucket Name.'
+
+Resources:
+
+  # 1. S3 Bucket with a Fixed Constant Name
+  DataLakeBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: "my-titanic-lakehouse-static-demo-bucket"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # 2. Glue Database
+  TitanicDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: titanic_db
+        Description: "Independent Lakehouse Database for Titanic Project."
+
+  # 3. IAM Role for Glue Service & ETL Jobs
+  GlueExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: glue.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSGlueServiceRole
+      Policies:
+        - PolicyName: GlueS3AccessPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:ListBucket
+                Resource:
+                  - "arn:aws:s3:::my-titanic-lakehouse-static-demo-bucket"
+                  - "arn:aws:s3:::my-titanic-lakehouse-static-demo-bucket/*"
+
+  # 4. Raw CSV Glue Catalog Table
+  RawCsvTable:
+    Type: AWS::Glue::Table
+    DependsOn: TitanicDatabase
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseName: !Ref TitanicDatabase
+      TableInput:
+        Name: titanic_csv_fixed
+        TableType: EXTERNAL_TABLE
+        Parameters:
+          skip.header.line.count: "1"
+          classification: csv
+        StorageDescriptor:
+          Location: "s3://my-titanic-lakehouse-static-demo-bucket/raw-customers/"
+          InputFormat: org.apache.hadoop.mapred.TextInputFormat
+          OutputFormat: org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat
+          SerdeInfo:
+            SerializationLibrary: org.apache.hadoop.hive.serde2.OpenCSVSerde
+            Parameters:
+              separatorChar: ","
+              quoteChar: "\""
+              escapeChar: "\\"
+          Columns:
+            - Name: passengerid
+              Type: string
+            - Name: survived
+              Type: string
+            - Name: pclass
+              Type: string
+            - Name: name
+              Type: string
+            - Name: sex
+              Type: string
+            - Name: age
+              Type: string
+            - Name: sibsp
+              Type: string
+            - Name: parch
+              Type: string
+            - Name: ticket
+              Type: string
+            - Name: fare
+              Type: string
+            - Name: cabin
+              Type: string
+            - Name: embarked
+              Type: string
+
+  # 5. AWS Glue PySpark ETL Job Definition
+  TitanicEtlJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: TitanicCsvToParquetJob
+      Role: !GetAtt GlueExecutionRole.Arn
+      Command:
+        Name: glueetl
+        PythonVersion: "3"
+        ScriptLocation: "s3://my-titanic-lakehouse-static-demo-bucket/scripts/etl_script.py"
+      GlueVersion: "4.0"
+      WorkerType: G.1X
+      NumberOfWorkers: 2
+      DefaultArguments:
+        "--job-language": "python"
+
+Outputs:
+  BucketName:
+    Description: "S3 Data Lake Bucket Name"
+    Value: !Ref DataLakeBucket
+  GlueJobName:
+    Description: "Glue ETL Job Name"
+    Value: !Ref TitanicEtlJob

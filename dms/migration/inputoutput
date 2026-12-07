@@ -1,0 +1,46 @@
+MySQL [inventory]> -- 3. Insert 5 rows of data
+MySQL [inventory]> INSERT INTO items (item_name) VALUES
+    -> ('Laptop'),
+    -> ('Monitor'),
+    -> ('Keyboard'),
+    -> ('Mouse'),
+    -> ('Headphones');
+Query OK, 5 rows affected (0.006 sec)
+Records: 5  Duplicates: 0  Warnings: 0
+
+MySQL [inventory]> SELECT * FROM items;
++---------+------------+
+| item_id | item_name  |
++---------+------------+
+|       1 | Laptop     |
+|       2 | Monitor    |
+|       3 | Keyboard   |
+|       4 | Mouse      |
+|       5 | Headphones |
+|       6 | Laptop     |
+|       7 | Monitor    |
+|       8 | Keyboard   |
+|       9 | Mouse      |
+|      10 | Headphones |
++---------+------------+
+10 rows in set (0.001 sec)
+
+
+
+
+output
+
+postgres=> SELECT * FROM inventory.items;
+ item_id | item_name  
+---------+------------
+       1 | Laptop
+       2 | Monitor
+       3 | Keyboard
+       4 | Mouse
+       5 | Headphones
+       6 | Laptop
+       7 | Monitor
+       8 | Keyboard
+       9 | Mouse
+      10 | Headphones
+(10 rows)

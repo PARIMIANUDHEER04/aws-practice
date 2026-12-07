@@ -1,0 +1,52 @@
+
+#!/usr/bin/env bash
+
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$SCRIPT_DIR/../../.env.aws"
+
+
+VPC_ID=$(aws ec2 create-vpc \
+--cidr-block "172.1.0.0/16" \
+--tag-specifications 'ResourceType=vpc,Tags=[{Key=Name,Value=new-vpc}]' \
+--region ap-south-1 \
+--query Vpc.VpcId \
+--output text)
+
+echo $VPC_ID
+
+
+IGW_ID=$(aws ec2 create-internet-gateway \
+--query InternetGateway.InternetGatewayId \
+--output text)
+
+echo $IGW_ID
+
+aws ec2 attach-internet-gateway --internet-gateway-id $IGW_ID --vpc-id $VPC_ID
+
+SUBNET_ID=$(aws ec2 create-subnet \
+--vpc-id $VPC_ID \
+--cidr-block 172.1.0.0/20 \
+--query Subnet.SubnetId \
+--output text)
+
+echo $SUBNET_ID
+
+RT_ID=$(aws ec2 describe-route-tables \
+--filters "Name=vpc-id,Values=$VPC_ID" "Name=association.main,Values=true" \
+--query "RouteTables[].RouteTableId[]" \
+--output text)
+
+echo $RT_ID
+
+aws ec2 associate-route-table \
+--route-table-id $RT_ID \
+--subnet-id $SUBNET_ID
+
+
+
+
+
+

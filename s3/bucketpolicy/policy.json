@@ -1,0 +1,32 @@
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Effect": "Allow",
+            "Action": "s3:ListAllMyBuckets",
+            "Resource": "*"
+          },
+      {
+        "Sid": "AllowListBucket",
+        "Effect": "Allow",
+        "Principal": {
+          "AWS": "arn:aws:iam::500544879420:user/s3-check"
+        },
+        "Action": "s3:ListBucket",
+        "Resource": "arn:aws:s3:::new-bucket-1232131"
+      },
+      {
+        "Sid": "AllowObjectAccess",
+        "Effect": "Allow",
+        "Principal": {
+          "AWS": "arn:aws:iam::500544879420:user/s3-check"
+        },
+        "Action": [
+          "s3:GetObject",
+          "s3:PutObject",
+          "s3:DeleteObject"
+        ],
+        "Resource": "arn:aws:s3:::new-bucket-1232131/*"
+      }
+    ]
+  }

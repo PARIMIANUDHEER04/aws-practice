@@ -1,0 +1,10 @@
+ Request & Accept the Peering Connection
+ create and accept connection for vpca - vpcb
+
+ Update Route Tables (Both Sides)
+
+ go into route tables of each and add route for one another
+
+ Modify Security Groups
+
+ to verify ping the private ip of instance from diffretn isntnace

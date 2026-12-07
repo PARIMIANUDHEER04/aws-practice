@@ -1,0 +1,51 @@
+rm -f /tmp/p2_cookies.txt; for i in {1..10}; do curl -s -c /tmp/p2_cookies.txt -b /tmp/p2_cookies.txt -i http://saa-alb-lab-1436335098.ap-south-1.elb.amazonaws.com/canary/test | grep -E "HTTP/|Set-Cookie:|WEB|from"; done
+HTTP/1.1 200 OK
+Set-Cookie: AWSALBTG=LMzUh9+0CLAAr74ggYNCYATeieetScTgZ/0OeoruuCvylmKuFJgpI8oGaNRns7aDdDHD53XVOjQ+RLTxs44msfNcbpn3J037W+giLtamP4vYRfB64ut2d9roGqoBxqlruQ8V0348McQz1+qw/9vWT/kxdJUPntJ9x0YBM/3J0bGo; Expires=Mon, 14 Dec 2026 08:00:47 GMT; Path=/
+Set-Cookie: AWSALBTGCORS=LMzUh9+0CLAAr74ggYNCYATeieetScTgZ/0OeoruuCvylmKuFJgpI8oGaNRns7aDdDHD53XVOjQ+RLTxs44msfNcbpn3J037W+giLtamP4vYRfB64ut2d9roGqoBxqlruQ8V0348McQz1+qw/9vWT/kxdJUPntJ9x0YBM/3J0bGo; Expires=Mon, 14 Dec 2026 08:00:47 GMT; Path=/; SameSite=None
+Server: BaseHTTP/0.6 Python/3.9.25
+WEB from ip-172-31-37-67.ap-south-1.compute.internal on /canary/test
+HTTP/1.1 200 OK
+Set-Cookie: AWSALBTG=JWSGcnM4xo2PlmzFCcU8JSLS/p7rWMge49nFaMX3IawimZvTxwFTJZlMYZL03fxw4aiVTjUHH+ggZ5/J5W2K18cqI1KEABpvCUGLaICedRIOL12NvgdkTBOJM9R+042TBmtA+Cv22pEC6VBu0vgQyyN/LnG6FCT26MZ4ekEcXj8H; Expires=Mon, 14 Dec 2026 08:00:47 GMT; Path=/
+Set-Cookie: AWSALBTGCORS=JWSGcnM4xo2PlmzFCcU8JSLS/p7rWMge49nFaMX3IawimZvTxwFTJZlMYZL03fxw4aiVTjUHH+ggZ5/J5W2K18cqI1KEABpvCUGLaICedRIOL12NvgdkTBOJM9R+042TBmtA+Cv22pEC6VBu0vgQyyN/LnG6FCT26MZ4ekEcXj8H; Expires=Mon, 14 Dec 2026 08:00:47 GMT; Path=/; SameSite=None
+Server: BaseHTTP/0.6 Python/3.9.25
+WEB from ip-172-31-20-242.ap-south-1.compute.internal on /canary/test
+HTTP/1.1 200 OK
+Set-Cookie: AWSALBTG=i8CDiWpE+F2beGauoQMH7hdW0AwcauSrple55SZDAZAnGc2pwIMiuQ3aiOeHcp5pNZsEPtONohIgRg+yTwfqlmoFvuD9YoAKKj+6nj8ga/hMWrXyUn2XDbyKu1Z7xvqbz9FvlzBQedQX0n3+bR6WXJYZ8vN/e9588XS4CayKeKFp; Expires=Mon, 14 Dec 2026 08:00:47 GMT; Path=/
+Set-Cookie: AWSALBTGCORS=i8CDiWpE+F2beGauoQMH7hdW0AwcauSrple55SZDAZAnGc2pwIMiuQ3aiOeHcp5pNZsEPtONohIgRg+yTwfqlmoFvuD9YoAKKj+6nj8ga/hMWrXyUn2XDbyKu1Z7xvqbz9FvlzBQedQX0n3+bR6WXJYZ8vN/e9588XS4CayKeKFp; Expires=Mon, 14 Dec 2026 08:00:47 GMT; Path=/; SameSite=None
+Server: BaseHTTP/0.6 Python/3.9.25
+WEB from ip-172-31-37-67.ap-south-1.compute.internal on /canary/test
+HTTP/1.1 200 OK
+Set-Cookie: AWSALBTG=PfOOs3K97kp188lOOwinCCeBJmyb4FKnTbTHoqBhxtHdB38akcKEoSWj3G7ZjR3xUDPD1/3rjHNi3pBfw3oqfSWXRmBFQBsdFU4lzj2OBf4beA5Hry+140Sir5ZVeMCKhUwb3/1n0So6RzZ6zNMlUcxzcXNQ1Ywb6R76Wj0FopRM; Expires=Mon, 14 Dec 2026 08:00:48 GMT; Path=/
+Set-Cookie: AWSALBTGCORS=PfOOs3K97kp188lOOwinCCeBJmyb4FKnTbTHoqBhxtHdB38akcKEoSWj3G7ZjR3xUDPD1/3rjHNi3pBfw3oqfSWXRmBFQBsdFU4lzj2OBf4beA5Hry+140Sir5ZVeMCKhUwb3/1n0So6RzZ6zNMlUcxzcXNQ1Ywb6R76Wj0FopRM; Expires=Mon, 14 Dec 2026 08:00:48 GMT; Path=/; SameSite=None
+Server: BaseHTTP/0.6 Python/3.9.25
+WEB from ip-172-31-20-242.ap-south-1.compute.internal on /canary/test
+HTTP/1.1 200 OK
+Set-Cookie: AWSALBTG=77htKEGyf3fyF07LNHe+3S//UgyvDn5I7N7nsSu3Lmy4rczOvoeDKifmVD0MGyiAkE/Xy7GTyDLfv9rf5GnwZ/kRDkeM1PYSpjKCy45LhPO03l2b4Ru2bF0btq0bs4fvwdB6iDpsYzp7mZzeRO4s1Vg7bNjg5mcFbniniTJKe9N6; Expires=Mon, 14 Dec 2026 08:00:48 GMT; Path=/
+Set-Cookie: AWSALBTGCORS=77htKEGyf3fyF07LNHe+3S//UgyvDn5I7N7nsSu3Lmy4rczOvoeDKifmVD0MGyiAkE/Xy7GTyDLfv9rf5GnwZ/kRDkeM1PYSpjKCy45LhPO03l2b4Ru2bF0btq0bs4fvwdB6iDpsYzp7mZzeRO4s1Vg7bNjg5mcFbniniTJKe9N6; Expires=Mon, 14 Dec 2026 08:00:48 GMT; Path=/; SameSite=None
+Server: BaseHTTP/0.6 Python/3.9.25
+WEB from ip-172-31-37-67.ap-south-1.compute.internal on /canary/test
+HTTP/1.1 200 OK
+Set-Cookie: AWSALBTG=UBQ6dq8q1qODR7Z9kbGInu+daOf+XSwYKBoH9seTcyz+dTOVyYaOdo2SKYMQUnglf75GjMbL/7CJvhhrAfxwJwhtusbCOq0RrnxTFIq8ONe5rBE11i6duZuEwLx4Mdow5XPm9yHBEZ0fZzmGIXHySgfXAvhmG7UPIqjyajGVVOcU; Expires=Mon, 14 Dec 2026 08:00:48 GMT; Path=/
+Set-Cookie: AWSALBTGCORS=UBQ6dq8q1qODR7Z9kbGInu+daOf+XSwYKBoH9seTcyz+dTOVyYaOdo2SKYMQUnglf75GjMbL/7CJvhhrAfxwJwhtusbCOq0RrnxTFIq8ONe5rBE11i6duZuEwLx4Mdow5XPm9yHBEZ0fZzmGIXHySgfXAvhmG7UPIqjyajGVVOcU; Expires=Mon, 14 Dec 2026 08:00:48 GMT; Path=/; SameSite=None
+Server: BaseHTTP/0.6 Python/3.9.25
+WEB from ip-172-31-20-242.ap-south-1.compute.internal on /canary/test
+HTTP/1.1 200 OK
+Set-Cookie: AWSALBTG=PUPjx0nC8SRn6zkm6teJ4hIaekDfdlXGB7XjECMdbgUBHtFhIM0U6EiKRKpKttk52CcHBge8WihIcOmunkOho+BX/yjnR09Hi06zW/aonY46gbWHqWe6miE4pGQhJx4uLS9A+FDmLnG11tS/ZIqoZ7OPwULeeFBqk0uVF2RKDAE7; Expires=Mon, 14 Dec 2026 08:00:48 GMT; Path=/
+Set-Cookie: AWSALBTGCORS=PUPjx0nC8SRn6zkm6teJ4hIaekDfdlXGB7XjECMdbgUBHtFhIM0U6EiKRKpKttk52CcHBge8WihIcOmunkOho+BX/yjnR09Hi06zW/aonY46gbWHqWe6miE4pGQhJx4uLS9A+FDmLnG11tS/ZIqoZ7OPwULeeFBqk0uVF2RKDAE7; Expires=Mon, 14 Dec 2026 08:00:48 GMT; Path=/; SameSite=None
+Server: BaseHTTP/0.6 Python/3.9.25
+WEB from ip-172-31-37-67.ap-south-1.compute.internal on /canary/test
+HTTP/1.1 200 OK
+Set-Cookie: AWSALBTG=OiDYQE/9YF4+bDAeyCVARfPVv3fBM0BAY8r/CrA88J/SGvd6GadZ/8HjMJBUgBy2iItjH0jIdnYy3Hj+AqvMRx70vHhsPLvuRssN0xfd2Nc5X4NixoZ0OIczqIAeScrMe0rmsdIYiqU2o3w5UYKiF4pr7c5z8TLoLmYSmUEacWPm; Expires=Mon, 14 Dec 2026 08:00:48 GMT; Path=/
+Set-Cookie: AWSALBTGCORS=OiDYQE/9YF4+bDAeyCVARfPVv3fBM0BAY8r/CrA88J/SGvd6GadZ/8HjMJBUgBy2iItjH0jIdnYy3Hj+AqvMRx70vHhsPLvuRssN0xfd2Nc5X4NixoZ0OIczqIAeScrMe0rmsdIYiqU2o3w5UYKiF4pr7c5z8TLoLmYSmUEacWPm; Expires=Mon, 14 Dec 2026 08:00:48 GMT; Path=/; SameSite=None
+Server: BaseHTTP/0.6 Python/3.9.25
+WEB from ip-172-31-20-242.ap-south-1.compute.internal on /canary/test
+HTTP/1.1 200 OK
+Set-Cookie: AWSALBTG=0fAhA8GJsZpoeyjx9huLaP7WhQm4Hv7yCSrhX9jTp8Jl/ve7eRrwtvksaK3jkdLnIEVtm4XQpWMn0uMPMnkcjsJ9ryhogncVodjNT0PBRRK9i/Zy5/YgXxlS7iZ/dbg65kedlBQfKVd46H7+Dh18L4UvpL6Kx8MuPi1iWux5rMoZ; Expires=Mon, 14 Dec 2026 08:00:48 GMT; Path=/
+Set-Cookie: AWSALBTGCORS=0fAhA8GJsZpoeyjx9huLaP7WhQm4Hv7yCSrhX9jTp8Jl/ve7eRrwtvksaK3jkdLnIEVtm4XQpWMn0uMPMnkcjsJ9ryhogncVodjNT0PBRRK9i/Zy5/YgXxlS7iZ/dbg65kedlBQfKVd46H7+Dh18L4UvpL6Kx8MuPi1iWux5rMoZ; Expires=Mon, 14 Dec 2026 08:00:48 GMT; Path=/; SameSite=None
+Server: BaseHTTP/0.6 Python/3.9.25
+WEB from ip-172-31-20-242.ap-south-1.compute.internal on /canary/test
+HTTP/1.1 200 OK
+Set-Cookie: AWSALBTG=4NygkUbv9+DGYP1kU+DlCXAvHrm7s5I3ElHbESXtDEm9bu2Um3EPorOcDKBWkiJ8nVYicNRa9fGqfu5MfJ8D+rti4oISifzuGaQ7F8D52B++4r/VlZ5YgJgbaAt7wfF6hpGs3ERdsgytyCi71u7VxWMLNpgO5j3wbdvsEIZH2Nlg; Expires=Mon, 14 Dec 2026 08:00:48 GMT; Path=/
+Set-Cookie: AWSALBTGCORS=4NygkUbv9+DGYP1kU+DlCXAvHrm7s5I3ElHbESXtDEm9bu2Um3EPorOcDKBWkiJ8nVYicNRa9fGqfu5MfJ8D+rti4oISifzuGaQ7F8D52B++4r/VlZ5YgJgbaAt7wfF6hpGs3ERdsgytyCi71u7VxWMLNpgO5j3wbdvsEIZH2Nlg; Expires=Mon, 14 Dec 2026 08:00:48 GMT; Path=/; SameSite=None
+Server: BaseHTTP/0.6 Python/3.9.25
+WEB from ip-172-31-37-67.ap-south-1.compute.internal on /canary/test

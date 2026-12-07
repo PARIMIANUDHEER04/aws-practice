@@ -1,0 +1,78 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Project 2: Smart Alerting with Metric Math, Anomaly Detection, and Composite Alarms'
+
+Parameters:
+  AdminEmail:
+    Type: String
+    Default: "anudheerparimi@gmail.com"
+    Description: "Email address to receive SNS alert notifications"
+
+Resources:
+  # 1. SNS Topic for notifications
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: CloudWatch-Smart-Alerts
+
+  AlertsSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      Protocol: email
+      Endpoint: !Ref AdminEmail
+      TopicArn: !Ref AlertsTopic
+
+  # 2. Base Alarm for High Latency (Static Threshold)
+  HighLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: "App-High-Latency-Static"
+      AlarmDescription: "Triggered when backend latency exceeds 500ms"
+      MetricName: "Latency"
+      Namespace: "AppMetrics"
+      Statistic: "Average"
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 500
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  # 3. Base Alarm for Anomalous Traffic (Using Anomaly Detection model via Metric Math)
+  AnomalousTrafficAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: "App-Traffic-Anomaly"
+      AlarmDescription: "Triggered when traffic volume breaks the ML anomaly detection band"
+      EvaluationPeriods: 2
+      ThresholdMetricId: "ad1"
+      Metrics:
+        - Id: "m1"
+          MetricStat:
+            Metric:
+              Namespace: "AppMetrics"
+              MetricName: "RequestCount"
+            Period: 60
+            Stat: "Sum"
+          ReturnData: false
+        - Id: "ad1"
+          Expression: "ANOMALY_DETECTION_BAND(m1, 3)"
+          ReturnData: true
+      ComparisonOperator: GreaterThanUpperThreshold
+      TreatMissingData: missing
+
+  # 4. Composite Alarm (Fires ONLY if High Latency AND Traffic Anomaly occur together)
+  SmartCompositeAlarm:
+    Type: AWS::CloudWatch::CompositeAlarm
+    Properties:
+      AlarmName: "Critical-Infrastructure-Outage"
+      AlarmDescription: "Composite alarm: Fires only if latency is high AND traffic is anomalous, cutting alert fatigue."
+      AlarmRule: !Sub 'ALARM(${HighLatencyAlarm}) AND ALARM(${AnomalousTrafficAlarm})'
+      AlarmActions:
+        - !Ref AlertsTopic
+
+Outputs:
+  CompositeAlarmName:
+    Description: Name of the Composite Alarm
+    Value: !Ref SmartCompositeAlarm
+  SNSTopicArn:
+    Description: SNS Topic ARN for Alerts
+    Value: !Ref ArgsTopic if AlertsTopic else "" # simplified output

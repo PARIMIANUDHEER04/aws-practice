@@ -1,0 +1,127 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Project 1: Centralized Log Analytics & Advanced Insights Hub with Firehose and S3 Data Lake'
+
+Resources:
+  # 1. S3 Data Lake Bucket
+  DataLakeBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  # 2. IAM Role for Firehose to write to S3
+  FirehoseS3AccessRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: firehose.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: FirehoseS3Access
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:AbortMultipartUpload
+                  - s3:GetBucketLocation
+                  - s3:GetObject
+                  - s3:ListBucket
+                  - s3:ListBucketMultipartUploads
+                  - s3:PutObject
+                Resource:
+                  - !GetAtt DataLakeBucket.Arn
+                  - !Sub "${DataLakeBucket.Arn}/*"
+
+  # 3. IAM Role for CloudWatch Logs to push to Firehose
+  CloudWatchLogsToFirehoseRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: logs.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: CloudWatchFirehoseDelivery
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - firehose:PutRecord
+                  - firehose:PutRecordBatch
+                Resource: !GetAtt LoggingFirehoseStream.Arn
+
+  # 4. Kinesis Data Firehose Delivery Stream
+  LoggingFirehoseStream:
+    Type: AWS::KinesisFirehose::DeliveryStream
+    Properties:
+      DeliveryStreamName: PUT-S3-Project1Stream
+      DeliveryStreamType: DirectPut
+      S3DestinationConfiguration:
+        BucketARN: !GetAtt DataLakeBucket.Arn
+        RoleARN: !GetAtt FirehoseS3AccessRole.Arn
+        BufferingHints:
+          IntervalInSeconds: 60
+          SizeInMBs: 5
+        CompressionFormat: GZIP
+
+  # 5. Multi-Tier Log Groups
+  FrontendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/app/frontend
+      RetentionInDays: 7
+
+  BackendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/app/backend
+      RetentionInDays: 7
+
+  DatabaseLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/app/database
+      RetentionInDays: 7
+
+  # 6. Subscription Filter (Streams Backend logs to Firehose -> S3)
+  BackendSubscriptionFilter:
+    Type: AWS::Logs::SubscriptionFilter
+    DependsOn:
+      - BackendLogGroup
+      - CloudWatchLogsToFirehoseRole
+    Properties:
+      LogGroupName: !Ref BackendLogGroup
+      FilterName: "StreamErrorsAndInfoToS3"
+      FilterPattern: "" # Matches all logs
+      DestinationArn: !GetAtt LoggingFirehoseStream.Arn
+      RoleArn: !GetAtt CloudWatchLogsToFirehoseRole.Arn
+
+  # 7. Metric Filter to extract Database Deadlocks
+  DatabaseMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref DatabaseLogGroup
+      FilterPattern: "CRITICAL"
+      MetricTransformations:
+        - MetricNamespace: "DatabaseMetrics"
+          MetricName: "DeadlockCount"
+          MetricValue: "1"
+
+Outputs:
+  DataLakeBucketName:
+    Description: S3 Data Lake Bucket Name
+    Value: !Ref DataLakeBucket
+  FirehoseStreamName:
+    Description: Kinesis Data Firehose Delivery Stream Name
+    Value: !Ref LoggingFirehoseStream

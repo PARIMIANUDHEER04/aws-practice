@@ -1,0 +1,99 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SAA-C03 Lab 1 - EC2 Core Lab featuring Cluster Placement Groups, Spread Groups, and Tenancy options.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Select an existing VPC in your account.
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Select a subnet within your VPC for launching the instances.
+  LatestAmiId:
+    Type: 'AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>'
+    Default: '/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64'
+    Description: Automatically fetches the latest Amazon Linux 2023 AMI ID.
+
+Resources:
+  # 1. Cluster Placement Group for Low-Latency HPC Nodes
+  HpcClusterPlacementGroup:
+    Type: AWS::EC2::PlacementGroup
+    Properties:
+      Strategy: cluster
+      Tags:
+        - Key: Name
+          Value: SAA-HPC-Cluster-Group
+
+  # 2. Spread Placement Group for High-Availability Control Nodes
+  ControlSpreadPlacementGroup:
+    Type: AWS::EC2::PlacementGroup
+    Properties:
+      Strategy: spread
+      Tags:
+        - Key: Name
+          Value: SAA-Control-Spread-Group
+
+  # 3. Security Group for Test Instances
+  LabSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow basic internal traffic for lab testing
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 0.0.0.0/0 # Restrict this to your IP in real production environments
+
+  # 4. Compute Node 1 in Cluster Placement Group
+  ClusterNodeOne:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: c6i.large
+      SubnetId: !Ref SubnetId
+      PlacementGroupName: !Ref HpcClusterPlacementGroup
+      SecurityGroupIds:
+        - !Ref LabSecurityGroup
+      Tags:
+        - Key: Name
+          Value: HPC-Cluster-Node-1
+
+  # 5. Compute Node 2 in Cluster Placement Group
+  ClusterNodeTwo:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: c6i.large
+      SubnetId: !Ref SubnetId
+      PlacementGroupName: !Ref HpcClusterPlacementGroup
+      SecurityGroupIds:
+        - !Ref LabSecurityGroup
+      Tags:
+        - Key: Name
+          Value: HPC-Cluster-Node-2
+
+  # 6. Isolated Control Node using Dedicated Tenancy
+  DedicatedControlNode:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: t3.medium
+      SubnetId: !Ref SubnetId
+      Tenancy: dedicated
+      PlacementGroupName: !Ref ControlSpreadPlacementGroup
+      SecurityGroupIds:
+        - !Ref LabSecurityGroup
+      Tags:
+        - Key: Name
+          Value: Isolated-Dedicated-Control-Node
+
+Outputs:
+  ClusterGroupName:
+    Description: Name of the Cluster Placement Group created
+    Value: !Ref HpcClusterPlacementGroup
+  SpreadGroupName:
+    Description: Name of the Spread Placement Group created
+    Value: !Ref ControlSpreadPlacementGroup
+  DedicatedNodeId:
+    Description: Instance ID of the Dedicated Tenancy Node
+    Value: !Ref DedicatedControlNode

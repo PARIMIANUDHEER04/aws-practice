@@ -1,0 +1,2 @@
+to connect to queue prefix them with queue
+to connect to topic prefix them with topic

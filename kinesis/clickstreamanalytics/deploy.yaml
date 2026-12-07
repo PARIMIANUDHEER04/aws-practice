@@ -1,0 +1,107 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SAA-C03 Project 1 - Real-Time E-Commerce Clickstream Analytics Pipeline
+
+Resources:
+  # 1. Kinesis Data Stream
+  ClickstreamStream:
+    Type: AWS::Kinesis::Stream
+    Properties:
+      Name: ecommerce-clickstream
+      ShardCount: 2
+
+  # 2. DynamoDB Table for User Carts
+  UserCartsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: UserCarts
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+
+  # 3. IAM Role for Lambda
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaKinesisExecutionRole
+      Policies:
+        - PolicyName: DynamoDBWritePolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                Resource: !GetAtt UserCartsTable.Arn
+
+  # 4. Lambda Function Consumer
+  ProcessCartLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: ProcessCartLambda
+      Runtime: python3.11
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Code:
+        ZipFile: |
+          import json
+          import base64
+          import boto3
+
+          dynamodb = boto3.resource('dynamodb')
+          table = dynamodb.Table('UserCarts')
+
+          def lambda_handler(event, context):
+              print(f"Received {len(event['Records'])} records from Kinesis.")
+              for record in event['Records']:
+                  payload_bytes = base64.b64decode(record['kinesis']['data'])
+                  payload = json.loads(payload_bytes.decode('utf-8'))
+                  
+                  user_id = payload.get('user_id')
+                  action = payload.get('action')
+                  item_id = payload.get('item_id')
+                  
+                  print(f"Processing action '{action}' for user '{user_id}'")
+                  
+                  if action == 'add_to_cart':
+                      table.put_item(
+                          Item={
+                              'user_id': user_id,
+                              'last_action': action,
+                              'last_item': item_id,
+                              'timestamp': payload.get('timestamp')
+                          }
+                      )
+                      print(f"Updated DynamoDB cart for {user_id} with item {item_id}")
+                      
+              return "Successfully processed Kinesis batch."
+
+  # 5. Kinesis Event Source Mapping (Connects Kinesis -> Lambda)
+  KinesisEventSourceMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt ClickstreamStream.Arn
+      FunctionName: !GetRef ProcessCartLambdaFunction
+      StartingPosition: LATEST
+      BatchSize: 100
+
+Outputs:
+  KinesisStreamName:
+    Description: Name of the Kinesis Data Stream
+    Value: !Ref ClickstreamStream
+  DynamoDBTableName:
+    Description: Name of the DynamoDB Table
+    Value: !Ref UserCartsTable

@@ -1,0 +1,73 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'CloudFormation Template for Titanic Data Lake featuring an AWS Glue Crawler.'
+
+Resources:
+
+  # 1. S3 Bucket for Raw Data
+  DataLakeBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "my-glue-datalake-crawler-${AWS::AccountId}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # 2. Glue Database
+  TitanicDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: titanic_db_crawler
+        Description: "Glue Database populated via Crawler."
+
+  # 3. IAM Role for Glue Crawler
+  GlueCrawlerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: glue.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSGlueServiceRole
+      Policies:
+        - PolicyName: GlueCrawlerS3Access
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:ListBucket
+                Resource:
+                  - !Sub "arn:aws:s3:::my-glue-datalake-crawler-${AWS::AccountId}"
+                  - !Sub "arn:aws:s3:::my-glue-datalake-crawler-${AWS::AccountId}/*"
+
+  # 4. AWS Glue Crawler
+  TitanicCrawler:
+    Type: AWS::Glue::Crawler
+    Properties:
+      Name: titanic-s3-crawler
+      Role: !GetAtt GlueCrawlerRole.Arn
+      DatabaseName: !Ref TitanicDatabase
+      Targets:
+        S3Targets:
+          - Path: !Sub "s3://my-glue-datalake-crawler-${AWS::AccountId}/raw-customers/"
+      SchemaChangePolicy:
+        UpdateBehavior: UPDATE_IN_DATABASE
+        DeleteBehavior: LOG
+
+Outputs:
+  BucketName:
+    Description: "S3 Bucket Name. Upload titanic.csv to raw-customers/ here."
+    Value: !Ref DataLakeBucket
+  CrawlerName:
+    Description: "Glue Crawler Name to run manually from console or CLI."
+    Value: !Ref TitanicCrawler

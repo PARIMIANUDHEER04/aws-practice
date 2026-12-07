@@ -1,0 +1,184 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Step Functions Choice State and Human-in-the-Loop Workflow using JSONata and SESv2
+
+Parameters:
+  VerifiedEmailAddress:
+    Type: String
+    Description: Your verified Amazon SES email address (used for both sender and recipient)
+
+Resources:
+  # 1. Lambda Execution Role
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+  # 2. Lambda Function
+  OrderProcessorLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: StepFunctionsChoiceOrderProcessor
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Runtime: python3.11
+      Code:
+        ZipFile: |
+          def lambda_handler(event, context):
+              print("Received event:", event)
+              status = event.get("testStatus", "APPROVED")
+              return {
+                  "status": status,
+                  "orderId": "ORD-998877",
+                  "totalAmount": 149.99
+              }
+
+  # 3. Step Functions Execution Role
+  StepFunctionsExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: states.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: StepFunctionsExecutionPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource: !GetAtt OrderProcessorLambda.Arn
+              - Effect: Allow
+                Action:
+                  - sesv2:SendEmail
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - xray:PutTraceSegments
+                  - xray:PutTelemetryRecords
+                  - xray:GetSamplingRules
+                  - xray:GetSamplingTargets
+                Resource: "*"
+
+  # 4. Step Functions State Machine (JSONata)
+  ChoiceStateMachine:
+    Type: AWS::StepFunctions::StateMachine
+    Properties:
+      StateMachineName: ChoiceTaskTokenLabMachine
+      RoleArn: !GetAtt StepFunctionsExecutionRole.Arn
+      QueryLanguage: JSONata
+      DefinitionString: !Sub |
+        {
+          "Comment": "E-Commerce Pipeline with Choice State and Human-in-the-Loop using JSONata",
+          "StartAt": "Lambda Invoke",
+          "States": {
+            "Lambda Invoke": {
+              "Type": "Task",
+              "Resource": "arn:aws:states:::lambda:invoke",
+              "Output": "{% $states.result.Payload %}",
+              "Arguments": {
+                "Payload": "{% $states.input %}",
+                "FunctionName": "${OrderProcessorLambda}"
+              },
+              "Retry": [
+                {
+                  "ErrorEquals": [
+                    "Lambda.ServiceException",
+                    "Lambda.AWSLambdaException",
+                    "Lambda.SdkClientException",
+                    "Lambda.TooManyRequestsException"
+                  ],
+                  "IntervalSeconds": 1,
+                  "MaxAttempts": 3,
+                  "BackoffRate": 2,
+                  "JitterStrategy": "FULL"
+                }
+              ],
+              "Next": "Choice"
+            },
+            "Choice": {
+              "Type": "Choice",
+              "Choices": [
+                {
+                  "Next": "SendEmail",
+                  "Condition": "{% $states.input.status = 'APPROVED' %}"
+                },
+                {
+                  "Next": "SendEmail (1)",
+                  "Condition": "{% $states.input.status = 'REVIEW_REQUIRED' %}"
+                }
+              ]
+            },
+            "SendEmail": {
+              "Type": "Task",
+              "Arguments": {
+                "FromEmailAddress": "${VerifiedEmailAddress}",
+                "Destination": {
+                  "ToAddresses": [
+                    "${VerifiedEmailAddress}"
+                  ]
+                },
+                "Content": {
+                  "Simple": {
+                    "Subject": {
+                      "Data": "Order Auto-Approved!"
+                    },
+                    "Body": {
+                      "Text": {
+                        "Data": "Your order was automatically approved and processed successfully."
+                      }
+                    }
+                  }
+                }
+              },
+              "Resource": "arn:aws:states:::aws-sdk:sesv2:sendEmail",
+              "End": true
+            },
+            "SendEmail (1)": {
+              "Type": "Task",
+              "Arguments": {
+                "FromEmailAddress": "${VerifiedEmailAddress}",
+                "Destination": {
+                  "ToAddresses": [
+                    "${VerifiedEmailAddress}"
+                  ]
+                },
+                "Content": {
+                  "Simple": {
+                    "Subject": {
+                      "Data": "ACTION REQUIRED: Manager Approval Needed"
+                    },
+                    "Body": {
+                      "Text": {
+                        "Data": "{% 'An order requires your manual review. Task Token: ' & $states.context.Task.Token %}"
+                      }
+                    }
+                  }
+                }
+              },
+              "Resource": "arn:aws:states:::aws-sdk:sesv2:sendEmail.waitForTaskToken",
+              "End": true
+            }
+          },
+          "QueryLanguage": "JSONata"
+        }
+
+Outputs:
+  StateMachineArn:
+    Description: ARN of the Step Functions State Machine
+    Value: !Ref ChoiceStateMachine
+  LambdaFunctionName:
+    Description: Name of the Lambda Function
+    Value: !Ref OrderProcessorLambda

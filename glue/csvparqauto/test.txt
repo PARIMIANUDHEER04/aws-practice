@@ -1,0 +1,22 @@
+./deploy.sh
+Deploy via CFN
+Script directory: /Users/parimianudheer/Desktop/aws/glue/csvparqauto
+Template path:    /Users/parimianudheer/Desktop/aws/glue/csvparqauto/deploy.yaml
+
+Waiting for changeset to be created..
+Waiting for stack create/update to complete
+Successfully created/updated stack - newStack
+
+
+aws s3 cp etl_script.py s3://my-titanic-lakehouse-static-demo-bucket/scripts/etl_script.py
+upload: ./etl_script.py to s3://my-titanic-lakehouse-static-demo-bucket/scripts/etl_script.py
+
+
+aws s3 cp titanic.csv s3://my-titanic-lakehouse-static-demo-bucket/raw-customers/titanic.csv
+upload: ./titanic.csv to s3://my-titanic-lakehouse-static-demo-bucket/raw-customers/titanic.csv
+
+
+ aws glue start-job-run --job-name TitanicCsvToParquetJob
+{
+    "JobRunId": "jr_c8c7c04d48a7030df20c41178634298627c50480c8d6186bc98a660473e9b93e"
+}

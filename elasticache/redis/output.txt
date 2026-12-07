@@ -1,0 +1,22 @@
+redis6-cli -h clustercfg.emy-redis-cluster.asei6l.aps1.cache.amazonaws.com -p 6379 --tls -c
+clustercfg.emy-redis-cluster.asei6l.aps1.cache.amazonaws.com:6379> PING
+PONG
+clustercfg.emy-redis-cluster.asei6l.aps1.cache.amazonaws.com:6379> SET product:101 "Wireless Mechanical Keyboard"
+OK
+clustercfg.emy-redis-cluster.asei6l.aps1.cache.amazonaws.com:6379> GET product:101
+"Wireless Mechanical Keyboard"
+clustercfg.emy-redis-cluster.asei6l.aps1.cache.amazonaws.com:6379> CLUSTER INFO
+cluster_state:ok
+cluster_slots_assigned:16384
+cluster_slots_ok:16384
+cluster_slots_pfail:0
+cluster_slots_fail:0
+cluster_known_nodes:1
+cluster_size:1
+cluster_current_epoch:0
+cluster_my_epoch:0
+cluster_stats_messages_sent:0
+cluster_stats_messages_received:0
+total_cluster_links_buffer_limit_exceeded:0
+clustercfg.emy-redis-cluster.asei6l.aps1.cache.amazonaws.com:6379> CLUSTER NODES
+ec49e24cb6201903ed64c9e44ad6f68528a85852 emy-redis-cluster-0001-001.emy-redis-cluster.asei6l.aps1.cache.amazonaws.com:6379@1122 myself,master - 0 0 0 connected 0-16383

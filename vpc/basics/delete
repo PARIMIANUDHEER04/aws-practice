@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$SCRIPT_DIR/../../.env.aws"
+
+# Check if VPC ID is provided
+if [ -z "$1" ]; then
+    echo "Usage: $0 <vpc-id>"
+    exit 1
+fi
+
+VPC_ID="$1"
+echo "Starting teardown for VPC: $VPC_ID"
+
+# 1. Find and Detach/Delete Internet Gateway
+IGW_ID=$(aws ec2 describe-internet-gateways \
+    --filters "Name=attachment.vpc-id,Values=$VPC_ID" \
+    --query "InternetGateways[0].InternetGatewayId" \
+    --output text)
+
+if [ "$IGW_ID" != "None" ] && [ -n "$IGW_ID" ]; then
+    echo "Found Internet Gateway: $IGW_ID"
+    echo "Detaching IGW..."
+    aws ec2 detach-internet-gateway --internet-gateway-id "$IGW_ID" --vpc-id "$VPC_ID"
+    echo "Deleting IGW..."
+    aws ec2 delete-internet-gateway --internet-gateway-id "$IGW_ID"
+else
+    echo "No Internet Gateway found."
+fi
+
+# 2. Find and Delete Custom Route Tables
+# (Filters out the main route table which cannot be deleted manually)
+RTB_IDS=$(aws ec2 describe-route-tables \
+    --filters "Name=vpc-id,Values=$VPC_ID" \
+    --query "RouteTables[?Associations[0].Main!=\`true\`].RouteTableId" \
+    --output text)
+
+if [ -n "$RTB_IDS" ] && [ "$RTB_IDS" != "None" ]; then
+    for rtb in $RTB_IDS; do
+        echo "Deleting custom Route Table: $rtb"
+        aws ec2 delete-route-table --route-table-id "$rtb"
+    done
+else
+    echo "No custom Route Tables found."
+fi
+
+# 3. Find and Delete Subnets
+SUBNET_IDS=$(aws ec2 describe-subnets \
+    --filters "Name=vpc-id,Values=$VPC_ID" \
+    --query "Subnets[*].SubnetId" \
+    --output text)
+
+if [ -n "$SUBNET_IDS" ] && [ "$SUBNET_IDS" != "None" ]; then
+    for subnet in $SUBNET_IDS; do
+        echo "Deleting Subnet: $subnet"
+        aws ec2 delete-subnet --subnet-id "$subnet"
+    done
+else
+    echo "No subnets found."
+fi
+
+# 4. Delete the VPC
+echo "Deleting VPC: $VPC_ID"
+aws ec2 delete-vpc --vpc-id "$VPC_ID"
+
+echo "Teardown complete."

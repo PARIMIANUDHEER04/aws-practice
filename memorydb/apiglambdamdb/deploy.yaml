@@ -1,0 +1,266 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'MemoryDB SAA Project 3: Serverless User Session Store via Lambda & API Gateway'
+
+Parameters:
+  AclUsername:
+    Type: String
+    Default: sessionuser
+    Description: MemoryDB ACL User Name
+
+  AclPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 10
+    MaxLength: 128
+    Description: MemoryDB ACL Password (must contain uppercase, lowercase, numbers)
+
+Resources:
+  # =========================================================================
+  # 1. NETWORK INFRASTRUCTURE (VPC, Subnets, Internet Gateway)
+  # =========================================================================
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.1.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: MemoryDB-Lambda-VPC
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: MemoryDB-Lambda-IGW
+
+  VPCGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPC
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.1.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: MemoryDB-Subnet-A
+
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.1.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs '']
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: MemoryDB-Subnet-B
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: MemoryDB-Lambda-RouteTable
+
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: VPCGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  SubnetRouteTableAssociationA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetA
+      RouteTableId: !Ref PublicRouteTable
+
+  SubnetRouteTableAssociationB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnetB
+      RouteTableId: !Ref PublicRouteTable
+
+  # =========================================================================
+  # 2. SECURITY GROUPS
+  # =========================================================================
+  LambdaSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for Lambda VPC execution
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: Lambda-Session-SG
+
+  MemoryDBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for MemoryDB Cluster
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 6379
+          ToPort: 6379
+          SourceSecurityGroupId: !Ref LambdaSecurityGroup
+      Tags:
+        - Key: Name
+          Value: MemoryDB-Session-Cluster-SG
+
+  # =========================================================================
+  # 3. MEMORYDB RESOURCES
+  # =========================================================================
+  MemoryDBSubnetGroup:
+    Type: AWS::MemoryDB::SubnetGroup
+    Properties:
+      SubnetGroupName: memorydb-session-subnet-group
+      Description: Subnet group for MemoryDB session cluster
+      SubnetIds:
+        - !Ref PublicSubnetA
+        - !Ref PublicSubnetB
+
+  MemoryDBUser:
+    Type: AWS::MemoryDB::User
+    Properties:
+      UserName: !Ref AclUsername
+      AccessString: "on ~* +@all"
+      AuthenticationMode:
+        Type: password
+        Passwords:
+          - !Ref AclPassword
+
+  MemoryDBACL:
+    Type: AWS::MemoryDB::ACL
+    Properties:
+      ACLName: session-acl
+      UserNames:
+        - !Ref MemoryDBUser
+
+  MemoryDBCluster:
+    Type: AWS::MemoryDB::Cluster
+    Properties:
+      ClusterName: session-cluster
+      NodeType: db.t4g.small
+      NumShards: 1
+      NumReplicasPerShard: 0 # Single node shard for lightweight lab costs
+      SubnetGroupName: !Ref MemoryDBSubnetGroup
+      SecurityGroupIds:
+        - !GetAtt MemoryDBSecurityGroup.GroupId
+      ACLName: !Ref MemoryDBACL
+      TLSEnabled: true
+
+  # =========================================================================
+  # 4. LAMBDA FUNCTION & IAM ROLE
+  # =========================================================================
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
+
+  SessionLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: MemoryDBSessionHandler
+      Runtime: python3.11
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Timeout: 10
+      VpcConfig:
+        SecurityGroupIds:
+          - !GetAtt LambdaSecurityGroup.GroupId
+        SubnetIds:
+          - !Ref PublicSubnetA
+          - !Ref PublicSubnetB
+      Environment:
+        Variables:
+          MEMORYDB_HOST: !GetAtt MemoryDBCluster.ClusterEndpoint.Address
+          MEMORYDB_PORT: "6379"
+          MEMORYDB_USER: !Ref AclUsername
+          MEMORYDB_PASS: !Ref AclPassword
+      Code:
+        ZipFile: |
+          import json
+          import os
+          import redis
+
+          # Establish connection globally to reuse across Lambda container warm invocations
+          HOST = os.environ['MEMORYDB_HOST']
+          PORT = int(os.environ['MEMORYDB_PORT'])
+          USER = os.environ['MEMORYDB_USER']
+          PASS = os.environ['MEMORYDB_PASS']
+
+          # Note: Lambda layers or a deployment package containing the 'redis' py package is required.
+          def lambda_handler(event, context):
+              try:
+                  r = redis.Redis(
+                      host=HOST,
+                      port=PORT,
+                      username=USER,
+                      password=PASS,
+                      ssl=True,
+                      ssl_cert_reqs=None
+                  )
+                  
+                  params = event.get('queryStringParameters') or {}
+                  user_id = params.get('user_id', 'guest_user')
+                  item = params.get('item', 'default_item')
+                  
+                  # Use Redis Hash (HINCRBY) to manage shopping cart session data
+                  cart_key = f"session:{user_id}"
+                  r.hincrby(cart_key, item, 1)
+                  r.expire(cart_key, 1800) # Expire session in 30 minutes
+                  
+                  raw_cart = r.hgetall(cart_key)
+                  cart = {k.decode('utf-8'): int(v) for k, v in raw_cart.items()}
+                  
+                  return {
+                      'statusCode': 200,
+                      'body': json.dumps({"status": "Success", "user": user_id, "cart": cart})
+                  }
+              except Exception as e:
+                  return {
+                      'statusCode': 500,
+                      'body': json.dumps({"error": str(e)})
+                  }
+
+  # =========================================================================
+  # 5. API GATEWAY (HTTP API)
+  # =========================================================================
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: MemoryDBSessionApi
+      ProtocolType: HTTP
+      Target: !GetAtt SessionLambdaFunction.Arn
+
+  LambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref SessionLambdaFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*/*"
+
+Outputs:
+  ApiEndpoint:
+    Description: HTTP API Gateway Endpoint URL for testing sessions
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/cart?user_id=alice&item=laptop"

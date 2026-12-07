@@ -1,0 +1,9 @@
+[ Source Database ] --(1. Schema Analysis)--> [ AWS SCT ] 
+        |                                           |
+        | (2. Live Data Sync)                       v
+        v                                   [ Target RDS PostgreSQL ]
+[ DMS Replication Instance ] 
+        |
+        +---> [ Source Endpoint ]
+        +---> [ Target Endpoint ]
+        +---> [ Migration Task: Full Load + CDC ]

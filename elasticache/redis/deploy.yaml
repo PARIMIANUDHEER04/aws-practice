@@ -1,0 +1,228 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Complete End-to-End Infrastructure for AWS ElastiCache (Cluster Mode Enabled) 
+  with EC2 Application Host & Security Group Chaining.
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: SAA-Lab
+    Description: Prefix used for naming created resources.
+
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: SSM Parameter path for the latest Amazon Linux 2023 AMI.
+
+Resources:
+  # =========================================================================
+  # 1. NETWORKING (VPC, Subnets, Gateway, Route Tables)
+  # =========================================================================
+  VPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-VPC'
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-IGW'
+
+  VPCGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPC
+      InternetGatewayId: !Ref InternetGateway
+
+  # Public Subnet (For EC2 Bastion / App Host)
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.0.1.0/24
+      AvailabilityZone: !Select [ 0, !GetAZs '' ]
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-PublicSubnet-1'
+
+  # Private Subnet 1 (For ElastiCache Node / Shard 1)
+  PrivateSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.0.2.0/24
+      AvailabilityZone: !Select [ 0, !GetAZs '' ]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-PrivateSubnet-1'
+
+  # Private Subnet 2 (For ElastiCache High Availability / Shard 2)
+  PrivateSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPC
+      CidrBlock: 10.0.3.0/24
+      AvailabilityZone: !Select [ 1, !GetAZs '' ]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-PrivateSubnet-2'
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-PublicRouteTable'
+
+  PublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: VPCGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref PublicRouteTable
+
+  # =========================================================================
+  # 2. SECURITY GROUPS (Security Group Chaining Pattern)
+  # =========================================================================
+  # EC2 Security Group (App Host)
+  EC2SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for EC2 App/Testing Host
+      VpcId: !Ref VPC
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-EC2-SG'
+
+  # ElastiCache Security Group
+  ElastiCacheSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Security group for ElastiCache cluster
+      VpcId: !Ref VPC
+      SecurityGroupIngress:
+        # SECURITY GROUP CHAINING: Only allows traffic on port 6379 from EC2 Security Group
+        - IpProtocol: tcp
+          FromPort: 6379
+          ToPort: 6379
+          SourceSecurityGroupId: !Ref EC2SecurityGroup
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-ElastiCache-SG'
+
+  # =========================================================================
+  # 3. IAM ROLE FOR EC2 (Allows SSM Session Manager - No SSH Key Required)
+  # =========================================================================
+  EC2SSMRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+  EC2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref EC2SSMRole
+
+  # =========================================================================
+  # 4. EC2 INSTANCE (Application / Testing Host)
+  # =========================================================================
+  EC2Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: t3.micro
+      ImageId: !Ref LatestAmiId
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds:
+        - !Ref EC2SecurityGroup
+      IamInstanceProfile: !Ref EC2InstanceProfile
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          dnf update -y
+          dnf install -y redis6 python3-pip
+          pip3 install redis
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-AppHost'
+
+  # =========================================================================
+  # 5. ELASTICACHE REDIS CLUSTER (Cluster Mode Enabled + TLS)
+  # =========================================================================
+  ElastiCacheSubnetGroup:
+    Type: AWS::ElastiCache::SubnetGroup
+    Properties:
+      Description: Subnet group for ElastiCache cluster
+      SubnetIds:
+        - !Ref PrivateSubnet1
+        - !Ref PrivateSubnet2
+
+  ElastiCacheParameterGroup:
+    Type: AWS::ElastiCache::ParameterGroup
+    Properties:
+      CacheParameterGroupFamily: redis7
+      Description: Parameter group with cluster mode enabled
+      Properties:
+        cluster-enabled: "yes"
+
+  ElastiCacheCluster:
+    Type: AWS::ElastiCache::ReplicationGroup
+    Properties:
+      ReplicationGroupId: !Sub '${EnvironmentName}-redis-cluster'
+      ReplicationGroupDescription: Redis cluster mode enabled with TLS
+      Engine: redis
+      EngineVersion: "7.0"
+      NodeType: cache.t3.micro
+      CacheParameterGroupName: !Ref ElastiCacheParameterGroup
+      CacheSubnetGroupName: !Ref ElastiCacheSubnetGroup
+      SecurityGroupIds:
+        - !Ref ElastiCacheSecurityGroup
+      TransitEncryptionEnabled: true   # Enables TLS (--tls)
+      AtRestEncryptionEnabled: true    # Enables Encryption at Rest
+      NumNodeGroups: 1                 # 1 Shard
+      ReplicasPerNodeGroup: 1          # 1 Primary + 1 Replica (Multi-AZ)
+      AutomaticFailoverEnabled: true   # Auto-Failover required for Cluster Mode Enabled
+
+# =========================================================================
+# OUTPUTS
+# =========================================================================
+Outputs:
+  EC2InstanceId:
+    Description: ID of the EC2 Instance (Use for AWS SSM login)
+    Value: !Ref EC2Instance
+
+  ElastiCacheConfigurationEndpoint:
+    Description: Configuration Endpoint for Redis Cluster Mode Enabled
+    Value: !GetAtt ElastiCacheCluster.ConfigurationEndpoint.Address
+
+  RedisConnectCommand:
+    Description: Exact command to run inside SSM terminal to connect via redis6-cli
+    Value: !Sub 
+      - "redis6-cli -h ${Endpoint} -p 6379 --tls -c"
+      - Endpoint: !GetAtt ElastiCacheCluster.ConfigurationEndpoint.Address

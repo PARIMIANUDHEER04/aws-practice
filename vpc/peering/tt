@@ -1,0 +1,20 @@
+sh-5.2$ ping 10.2.1.149
+PING 10.2.1.149 (10.2.1.149) 56(84) bytes of data.
+^C
+--- 10.2.1.149 ping statistics ---
+10 packets transmitted, 0 received, 100% packet loss, time 9344ms
+
+sh-5.2$ ping 10.1.1.206
+PING 10.1.1.206 (10.1.1.206) 56(84) bytes of data.
+64 bytes from 10.1.1.206: icmp_seq=1 ttl=127 time=0.510 ms
+64 bytes from 10.1.1.206: icmp_seq=2 ttl=127 time=0.190 ms
+64 bytes from 10.1.1.206: icmp_seq=3 ttl=127 time=0.195 ms
+64 bytes from 10.1.1.206: icmp_seq=4 ttl=127 time=0.176 ms
+^C
+--- 10.1.1.206 ping statistics ---
+4 packets transmitted, 4 received, 0% packet loss, time 3111ms
+rtt min/avg/max/mdev = 0.176/0.267/0.510/0.140 ms
+sh-5.2$ 
+
+
+

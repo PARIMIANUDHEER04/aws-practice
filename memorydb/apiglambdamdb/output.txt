@@ -1,0 +1,7 @@
+curl "https://510zekpb52.execute-api.ap-south-1.amazonaws.com/cart?user_id=alice"
+{"status": "Cart retrieved (read-only)", "user": "alice", "cart": {"laptop": 1}}% 
+
+
+
+curl "https://510zekpb52.execute-api.ap-south-1.amazonaws.com/cart?user_id=alice&item=headphones"
+{"status": "Item added/incremented", "user": "alice", "cart": {"laptop": 1, "headphones": 1}}%   

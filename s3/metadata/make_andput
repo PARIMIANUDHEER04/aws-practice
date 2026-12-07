@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+
+set -e
+
+echo "create bucket"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+source "$SCRIPT_DIR/../../.env.aws"
+
+
+aws s3 mb s3://new-bucket-123-abd 
+
+aws s3api put-object --bucket new-bucket-123-abd --body newfile.txt --key newfile.txt --metadata Planet=Mars
+
+aws s3 rm s3://new-bucket-123-abd --recursive

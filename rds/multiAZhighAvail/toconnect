@@ -1,0 +1,23 @@
+wget https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem 
+
+we need to downalod in the bastion host 
+
+
+
+
+psql "host=<YOUR-RDS-ENDPOINT> port=5432 dbname=postgres user=postgres_admin sslrootcert=global-bundle.pem sslmode=verify-full"
+
+
+why tha bove cert?
+
+When your psql client connects to your RDS database, the database presents its digital certificate to prove who it is.
+
+Without the global-bundle.pem file, your client has no built-in way to know if that certificate is genuine or if it's an impostor trying to intercept your data.
+
+The global-bundle.pem file contains the official trusted root signatures from AWS. Your client checks the database's certificate against this file to say: "Okay, the signature matches. I am definitely talking to the real AWS RDS database."
+
+Because you configured your RDS parameter group to enforce SSL (rds.force_ssl=1), the database demands that all incoming traffic is encrypted.
+
+To establish that encrypted tunnel safely, both sides must agree on trust.
+
+Passing sslrootcert=global-bundle.pem gives your psql client the cryptographic key it needs to complete the TLS handshake and lock down the connection.

@@ -1,0 +1,192 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Single-file Serverless Blog API with Python Lambda inline code, Cognito, API Gateway, and DynamoDB.
+
+Resources:
+  # ==========================================
+  # 1. DYNAMODB TABLE
+  # ==========================================
+  BlogTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: BlogPosts
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: postId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: postId
+          KeyType: HASH
+
+  # ==========================================
+  # 2. COGNITO USER POOL & APP CLIENT
+  # ==========================================
+  BlogUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: cohkeh
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          RequireUppercase: true
+
+  BlogAppClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: My-SPA-app-cohkeh
+      UserPoolId: !Ref BlogUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+        - ALLOW_USER_PASSWORD_AUTH
+
+  # ==========================================
+  # 3. IAM ROLE FOR LAMBDA
+  # ==========================================
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: DynamoDBReadAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Scan
+                  - dynamodb:Query
+                  - dynamodb:GetItem
+                - !GetAtt BlogTable.Arn
+
+  # ==========================================
+  # 4. LAMBDA FUNCTION (WITH INLINE PYTHON CODE)
+  # ==========================================
+  BlogLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: BlogHandlerFunction
+      Runtime: python3.11
+      Handler: index.handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref BlogTable
+      Code:
+        ZipFile: |
+          import json
+          import os
+          import boto3
+          from botocore.exceptions import ClientError
+
+          dynamodb = boto3.resource('dynamodb')
+          table_name = os.environ.get('TABLE_NAME', 'BlogPosts')
+          table = dynamodb.Table(table_name)
+
+          def handler(event, context):
+              print("Received event:", json.dumps(event))
+              
+              try:
+                  claims = event.get('requestContext', {}).get('authorizer', {}).get('claims', {})
+                  user_email = claims.get('email', 'Unknown User')
+                  print(f"Authenticated request from user: {user_email}")
+
+                  response = table.scan()
+                  items = response.get('Items', [])
+
+                  return {
+                      'statusCode': 200,
+                      'headers': {
+                          'Content-Type': 'application/json',
+                          'Access-Control-Allow-Origin': '*'
+                      },
+                      'body': json.dumps({
+                          'message': f'Welcome {user_email}!',
+                          'posts': items
+                      })
+                  }
+
+              except ClientError as e:
+                  print("DynamoDB error:", e.response['Error']['Message'])
+                  return {
+                      'statusCode': 500,
+                      'body': json.dumps({'error': 'Could not retrieve posts'})
+                  }
+
+  # ==========================================
+  # 5. API GATEWAY, AUTHORIZER & ROUTING
+  # ==========================================
+  BlogApi:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: BlogAPI
+
+  BlogAuthorizer:
+    Type: AWS::ApiGateway::Authorizer
+    Properties:
+      Name: CognitoAuthorizer
+      Type: COGNITO_USER_POOLS
+      RestApiId: !Ref BlogApi
+      ProviderARNs:
+        - !GetAtt BlogUserPool.Arn
+      IdentitySource: method.request.header.Authorization
+
+  BlogResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref BlogApi
+      ParentId: !GetAtt BlogApi.RootResourceId
+      PathPart: posts
+
+  BlogMethods:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref BlogApi
+      ResourceId: !Ref BlogResource
+      HttpMethod: GET
+      AuthorizationType: COGNITO_USER_POOLS
+      AuthorizerId: !Ref BlogAuthorizer
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${BlogLambdaFunction.Arn}/invocations
+
+  LambdaApiPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref BlogLambdaFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${BlogApi}/*/GET/posts
+
+  BlogDeployment:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn:
+      - BlogMethods
+    Properties:
+      RestApiId: !Ref BlogApi
+      StageName: mnre
+
+Outputs:
+  ApiUrl:
+    Description: "API Gateway endpoint URL for mnre stage"
+    Value: !Sub "https://${BlogApi}.execute-api.${AWS::Region}.amazonaws.com/mnre/posts"
+  UserPoolId:
+    Description: "Cognito User Pool ID"
+    Value: !Ref BlogUserPool
+  ClientId:
+    Description: "Cognito App Client ID"
+    Value: !Ref BlogAppClient

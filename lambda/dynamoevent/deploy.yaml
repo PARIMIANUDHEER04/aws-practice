@@ -1,0 +1,93 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'CloudFormation Template for DynamoDB Stream + Lambda Lab'
+
+Resources:
+  # 1. DynamoDB Table with Streams Enabled
+  DvaTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: dva-stream-table
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: ItemId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: ItemId
+          KeyType: HASH
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+
+  # 2. IAM Execution Role for Lambda (Needs DynamoDB Stream read permissions)
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: DynamoDBStreamReadPolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetRecords
+                  - dynamodb:GetShardIterator
+                  - dynamodb:DescribeStream
+                  - dynamodb:ListStreams
+                Resource: !GetAtt DvaTable.StreamArn
+
+  # 3. Lambda Function to process stream changes
+  DvaStreamProcessorLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: dva-stream-processor
+      Runtime: python3.11
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Timeout: 15
+      MemorySize: 128
+      Code:
+        ZipFile: |
+          import json
+
+          def lambda_handler(event, context):
+              print(f"Received Stream Event: {json.dumps(event)}")
+              
+              for record in event.get('Records', []):
+                  event_name = record['eventName'] # INSERT, MODIFY, REMOVE
+                  print(f"Operation type: {event_name}")
+                  
+                  if event_name in ['INSERT', 'MODIFY']:
+                      new_image = record['dynamodb'].get('NewImage', {})
+                      print(f"New Image Data: {json.dumps(new_image)}")
+                  elif event_name == 'REMOVE':
+                      old_image = record['dynamodb'].get('OldImage', {})
+                      print(f"Item Deleted. Old Image: {json.dumps(old_image)}")
+                      
+              return {"status": "Stream batch processed successfully"}
+
+  # 4. Event Source Mapping (Connects DynamoDB Stream to Lambda)
+  MyStreamMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt DvaTable.StreamArn
+      FunctionName: !Ref DvaStreamProcessorLambda
+      StartingPosition: LATEST
+      BatchSize: 5
+
+Outputs:
+  TableName:
+    Description: "DynamoDB Table Name"
+    Value: !Ref DvaTable
+  StreamArn:
+    Description: "DynamoDB Stream ARN"
+    Value: !GetAtt DvaTable.StreamArn

@@ -1,0 +1,106 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Hub-and-Spoke EventBridge Architecture with IAM Role for Cross-Bus Routing.
+
+Resources:
+  # ==========================================
+  # 1. Central Audit SQS Queue & Policy (Hub Target)
+  # ==========================================
+  CentralAuditQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: CentralAuditQueue
+
+  CentralAuditQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref CentralAuditQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: TrustHubEventBridgeToSendMessages
+            Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt CentralAuditQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !GetAtt AuditQueueSubscriberRule.Arn
+
+  # ==========================================
+  # 2. Central Hub Event Bus (`CentralAuditBus`)
+  # ==========================================
+  CentralAuditBus:
+    Type: AWS::Events::EventBus
+    Properties:
+      Name: CentralAuditBus
+
+  AuditQueueSubscriberRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: AuditQueueSubscriberRule
+      EventBusName: !Ref CentralAuditBus
+      State: ENABLED
+      Description: "Captures order events on CentralAuditBus and sends to SQS"
+      EventPattern:
+        source:
+          - "com.ecommerce.orders"
+      Targets:
+        - Id: "CentralSQSTarget"
+          Arn: !GetAtt CentralAuditQueue.Arn
+
+  # ==========================================
+  # 3. Spoke Event Bus & Forwarding Rule
+  # ==========================================
+  OrderEventBus:
+    Type: AWS::Events::EventBus
+    Properties:
+      Name: OrderEventBus
+
+  # IAM Role allowing EventBridge to publish events from OrderEventBus to CentralAuditBus
+  EventBridgeBusPublishRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: EventBridgePublishToHubBusPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: events:PutEvents
+                Resource: !GetAtt CentralAuditBus.Arn
+
+  ForwardToCentralAuditRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: ForwardToCentralAuditRule
+      EventBusName: !Ref OrderEventBus
+      State: ENABLED
+      Description: "Forwards order events from Spoke to CentralAuditBus Hub"
+      EventPattern:
+        source:
+          - "com.ecommerce.orders"
+      Targets:
+        - Id: "HubBusTarget"
+          Arn: !GetAtt CentralAuditBus.Arn
+          RoleArn: !GetAtt EventBridgeBusPublishRole.Arn
+
+Outputs:
+  SpokeEventBusName:
+    Description: Name of the Spoke Event Bus
+    Value: !Ref OrderEventBus
+  HubEventBusName:
+    Description: Name of the Hub Event Bus
+    Value: !Ref CentralAuditBus
+  CentralAuditQueueUrl:
+    Description: URL of the SQS Central Audit Queue
+    Value: !Ref CentralAuditQueue

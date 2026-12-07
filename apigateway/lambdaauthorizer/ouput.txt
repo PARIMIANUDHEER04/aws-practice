@@ -1,0 +1,36 @@
+"Authorization: Bearer my-secret-token-123" https://x7gsrranfi.execute-api.us-east-1.amazonaws.com/tasks
+HTTP/2 401 
+date: Fri, 23 Oct 2026 07:31:13 GMT
+content-type: text/plain; charset=utf-8
+content-length: 48
+apigw-requestid: Fr8CJiEtIAMEKdQ=
+
+{"error": "Unauthorized: No user context found"}%      
+
+If there are no users in dynamodb
+
+
+
+curl -i -H "Authorization: Bearer my-secret-token-123" https://x7gsrranfi.execute-api.us-east-1.amazonaws.com/tasks
+HTTP/2 200 
+date: Fri, 23 Oct 2026 07:41:12 GMT
+content-type: application/json
+content-length: 99
+apigw-requestid: Fr9fzhBfIAMESYw=
+
+{"userId": "user-from-auth-123", "tasks": [{"userId": "user-from-auth-123", "taskId": "task-001"}]}%     
+
+
+
+
+
+curl -i -H "Authorization: Bearer my-secret-to3" https://x7gsrranfi.execute-api.us-east-1.amazonaws.com/tasks 
+HTTP/2 403 
+date: Fri, 23 Oct 2026 07:41:30 GMT
+content-type: application/json
+content-length: 23
+apigw-requestid: Fr9irimaIAMEShA=
+
+{"message":"Forbidden"}%      
+
+invalid auth

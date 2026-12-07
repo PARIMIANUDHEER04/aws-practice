@@ -1,0 +1,191 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: VPCA - Public VPC with EC2 using AWS Systems Manager Session Manager (ap-south-1)
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t2.micro
+      - t3.micro
+      - t3.small
+      - t3.medium
+    Description: EC2 Instance Type
+
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Resources:
+
+# ==================================================
+# VPC
+# ==================================================
+
+  VPCA:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: VPCA
+
+# ==================================================
+# Internet Gateway
+# ==================================================
+
+  InternetGatewayA:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: InternetGatewayA
+
+  AttachGatewayA:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref VPCA
+      InternetGatewayId: !Ref InternetGatewayA
+
+# ==================================================
+# Public Subnet
+# ==================================================
+
+  PublicSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VPCA
+      AvailabilityZone: ap-south-1a
+      CidrBlock: 10.0.1.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: PublicSubnetA
+
+# ==================================================
+# Route Table
+# ==================================================
+
+  PublicRouteTableA:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VPCA
+      Tags:
+        - Key: Name
+          Value: PublicRouteTableA
+
+  DefaultRouteA:
+    Type: AWS::EC2::Route
+    DependsOn: AttachGatewayA
+    Properties:
+      RouteTableId: !Ref PublicRouteTableA
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGatewayA
+
+  PublicSubnetRouteAssociationA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PublicRouteTableA
+      SubnetId: !Ref PublicSubnetA
+
+# ==================================================
+# Security Group
+# ==================================================
+
+  EC2SecurityGroupA:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow HTTP access
+      VpcId: !Ref VPCA
+
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+
+      Tags:
+        - Key: Name
+          Value: EC2SecurityGroupA
+
+# ==================================================
+# IAM Role for Session Manager
+# ==================================================
+
+  EC2RoleA:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: EC2RoleA
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - ec2.amazonaws.com
+            Action:
+              - sts:AssumeRole
+
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+      Tags:
+        - Key: Name
+          Value: EC2RoleA
+
+# ==================================================
+# Instance Profile
+# ==================================================
+
+  EC2InstanceProfileA:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: EC2InstanceProfileA
+      Roles:
+        - !Ref EC2RoleA
+
+# ==================================================
+# EC2 Instance
+# ==================================================
+
+  EC2A:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      SubnetId: !Ref PublicSubnetA
+      SecurityGroupIds:
+        - !Ref EC2SecurityGroupA
+      IamInstanceProfile: !Ref EC2InstanceProfileA
+
+      Tags:
+        - Key: Name
+          Value: EC2A
+
+Outputs:
+
+  VPCId:
+    Description: VPCA ID
+    Value: !Ref VPCA
+
+  PublicSubnetId:
+    Description: Public Subnet ID
+    Value: !Ref PublicSubnetA
+
+  EC2InstanceId:
+    Description: EC2 Instance ID
+    Value: !Ref EC2A
+
+  PublicIP:
+    Description: Public IP Address
+    Value: !GetAtt EC2A.PublicIp
+
+  PublicDNS:
+    Description: Public DNS Name
+    Value: !GetAtt EC2A.PublicDnsName

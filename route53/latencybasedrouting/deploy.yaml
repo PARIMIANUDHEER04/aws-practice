@@ -1,0 +1,61 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Multi-Region Route 53 Latency Routing and Health Checks for Serverless APIs
+
+Parameters:
+  DomainName:
+    Type: String
+    Default: "feqfg.com"
+  SubDomainName:
+    Type: String
+    Default: "new.feqfg.com"
+  MumbaiApiEndpoint:
+    Type: String
+    Default: "c0wec6hfuf.execute-api.ap-south-1.amazonaws.com"
+  VirginiaApiEndpoint:
+    Type: String
+    Default: "246v62wj13.execute-api.us-east-1.amazonaws.com"
+
+Resources:
+  # 1. Route 53 Health Check for Mumbai Region
+  MumbaiHealthCheck:
+    Type: AWS::Route53::HealthCheck
+    Properties:
+      HealthCheckConfig:
+        Type: HTTPS
+        FullyQualifiedDomainName: !Ref MumbaiApiEndpoint
+        Port: 443
+        ResourcePath: "/healthz"
+        RequestInterval: 30
+        FailureThreshold: 3
+      HealthCheckTags:
+        - Key: Name
+          Value: HC-Mumbai-API
+
+  # 2. Route 53 Health Check for Virginia Region
+  VirginiaHealthCheck:
+    Type: AWS::Route53::HealthCheck
+    Properties:
+      HealthCheckConfig:
+        Type: HTTPS
+        FullyQualifiedDomainName: !Ref VirginiaApiEndpoint
+        Port: 443
+        ResourcePath: "/healthz"
+        RequestInterval: 30
+        FailureThreshold: 3
+      HealthCheckTags:
+        - Key: Name
+          Value: HC-Virginia-API
+
+  # 3. Public Hosted Zone
+  HostedZone:
+    Type: AWS::Route53::HostedZone
+    Properties:
+      Name: !Ref DomainName
+
+  # 4. Latency CNAME Record for Mumbai
+  MumbaiLatencyRecord:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZone
+      Name: !Ref SubDomainName
+      Type

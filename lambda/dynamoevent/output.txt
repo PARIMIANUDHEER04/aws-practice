@@ -1,0 +1,28 @@
+
+2026-10-20T06:57:46.770Z
+INIT_START Runtime Version: python:3.14.mainline.v75 Runtime Version ARN: arn:aws:lambda:ap-south-1::runtime:a80514a5081d762ddcf7613643fa0106781d9c6d290a1c3536b6290ceef969a8
+2026-10-20T06:57:46.881Z
+START RequestId: 2463ba84-df60-420d-91c5-3a7775f2a6a8 Version: $LATEST
+2026-10-20T06:57:46.882Z
+Received Stream Event: {"Records": [{"eventID": "9008da837d02add53312defaae537e6a", "eventName": "INSERT", "eventVersion": "1.1", "eventSource": "aws:dynamodb", "awsRegion": "ap-south-1", "dynamodb": {"ApproximateCreationDateTime": 1792479466.0, "Keys": {"ItemId": {"S": "1231"}}, "NewImage": {"fewf": {"N": "3213"}, "ItemId": {"S": "1231"}}, "SequenceNumber": "21200002533883203014698", "SizeBytes": 27, "StreamViewType": "NEW_AND_OLD_IMAGES"}, "eventSourceARN": "arn:aws:dynamodb:ap-south-1:500544879420:table/dva-stream-table/stream/2026-10-20T06:52:03.009"}]}
+2026-10-20T06:57:46.882Z
+Operation type: INSERT
+2026-10-20T06:57:46.882Z
+New Image Data: {"fewf": {"N": "3213"}, "ItemId": {"S": "1231"}}
+2026-10-20T06:57:46.884Z
+END RequestId: 2463ba84-df60-420d-91c5-3a7775f2a6a8
+2026-10-20T06:57:46.899Z
+REPORT RequestId: 2463ba84-df60-420d-91c5-3a7775f2a6a8 Duration: 1.93 ms Billed Duration: 110 ms Memory Size: 128 MB Max Memory Used: 39 MB Init Duration: 107.09 ms
+2026-10-20T06:57:55.391Z
+START RequestId: 3240aad8-5461-49ba-bca2-5abf4796c60c Version: $LATEST
+2026-10-20T06:57:55.391Z
+Received Stream Event: {"Records": [{"eventID": "524acaead21c26f4a4e3cf6ebcd94cd8", "eventName": "INSERT", "eventVersion": "1.1", "eventSource": "aws:dynamodb", "awsRegion": "ap-south-1", "dynamodb": {"ApproximateCreationDateTime": 1792479474.0, "Keys": {"ItemId": {"S": "dewd"}}, "NewImage": {"ItemId": {"S": "dewd"}}, "SequenceNumber": "21700001447698967110082", "SizeBytes": 20, "StreamViewType": "NEW_AND_OLD_IMAGES"}, "eventSourceARN": "arn:aws:dynamodb:ap-south-1:500544879420:table/dva-stream-table/stream/2026-10-20T06:52:03.009"}]}
+2026-10-20T06:57:55.391Z
+Operation type: INSERT
+2026-10-20T06:57:55.391Z
+New Image Data: {"ItemId": {"S": "dewd"}}
+2026-10-20T06:57:55.393Z
+END RequestId: 3240aad8-5461-49ba-bca2-5abf4796c60c
+2026-10-20T06:57:55.393Z
+REPORT RequestId: 3240aad8-5461-49ba-bca2-5abf4796c60c Duration: 1.70 ms Billed Duration: 2 ms Memory Size: 128 MB Max Memory Used: 39 MB
+    

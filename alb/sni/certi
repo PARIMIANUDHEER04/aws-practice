@@ -1,0 +1,6 @@
+
+
+mkdir -p /tmp/alb-cert && cd /tmp/alb-cert
+openssl req -x509 -newkey rsa:2048 -nodes \
+  -keyout lab-key.pem -out lab-cert.pem -days 365 \
+  -subj "/CN=saa-alb-lab-1436335098.ap-south-1.elb.amazonaws.com"

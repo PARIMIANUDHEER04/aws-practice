@@ -1,0 +1,30 @@
+MUMBAI IS RETYURINGTO TRY TO QUERY TEH ROUTE53
+
+
+
+; <<>> DiG 9.10.6 <<>> @ns-1671.awsdns-16.co.uk new.feqfg.com CNAME
+; (1 server found)
+;; global options: +cmd
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 41375
+;; flags: qr aa rd; QUERY: 1, ANSWER: 1, AUTHORITY: 4, ADDITIONAL: 1
+;; WARNING: recursion requested but not available
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 4096
+;; QUESTION SECTION:
+;new.feqfg.com.                 IN      CNAME
+
+;; ANSWER SECTION:
+new.feqfg.com.          300     IN      CNAME   c0wec6hfuf.execute-api.ap-south-1.amazonaws.com.
+
+;; AUTHORITY SECTION:
+feqfg.com.              172800  IN      NS      ns-11.awsdns-01.com.
+feqfg.com.              172800  IN      NS      ns-1467.awsdns-55.org.
+feqfg.com.              172800  IN      NS      ns-1671.awsdns-16.co.uk.
+feqfg.com.              172800  IN      NS      ns-748.awsdns-29.net.
+
+;; Query time: 4 msec
+;; SERVER: 205.251.198.135#53(205.251.198.135)
+;; WHEN: Mon Nov 02 10:43:43 IST 2026
+;; MSG SIZE  rcvd: 236

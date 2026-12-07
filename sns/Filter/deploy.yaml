@@ -1,0 +1,96 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Simplified SNS to SQS with Filtering (No DLQ)
+
+Parameters:
+  NotificationEmail:
+    Type: String
+    Description: Email address for human alerts
+    Default: "anudheerparimi@gmail.com"
+
+Resources:
+  OperationsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: "OperationsTopic"
+
+  EmailSub:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref OperationsTopic
+      Protocol: "email"
+      Endpoint: !Ref NotificationEmail
+      FilterPolicy:
+        event_type:
+          - order_placed
+          - critical_error
+
+  InventoryQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: "InventoryTeamQueue"
+
+  InventoryQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref InventoryQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: "sns.amazonaws.com"
+            Action: "sqs:SendMessage"
+            Resource: !GetAtt InventoryQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Ref OperationsTopic
+
+  InventorySub:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref OperationsTopic
+      Protocol: "sqs"
+      Endpoint: !GetAtt InventoryQueue.Arn
+      RawMessageDelivery: true
+      FilterPolicy:
+        category:
+          - inventory
+          - warehouse
+
+  InventoryLambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaSQSQueueExecutionRole
+
+  InventoryLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: "InventoryProcessor"
+      Handler: index.lambda_handler
+      Role: !GetAtt InventoryLambdaExecutionRole.Arn
+      Runtime: python3.11
+      Code:
+        ZipFile: |
+          import json
+
+          def lambda_handler(event, context):
+              for record in event['Records']:
+                  message_body = record['body']
+                  print(f"Processing message: {message_body}")
+
+  InventoryLambdaEventSourceMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt InventoryQueue.Arn
+      FunctionName: !Ref InventoryLambdaFunction
+      BatchSize: 5

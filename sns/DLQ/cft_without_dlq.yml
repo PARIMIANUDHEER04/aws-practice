@@ -1,0 +1,99 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: SNS Topic to SQS to Lambda Architecture (Without DLQ)
+
+Parameters:
+  NotificationEmail:
+    Type: String
+    Description: Email address for human alerts
+    Default: "anudheerparimi@gmail.com"
+
+Resources:
+  # ==========================================
+  # 1. THE SNS TOPIC
+  # ==========================================
+  OperationsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: "OperationsTopic"
+      DisplayName: "Operations Team Hub"
+
+
+  # ==========================================
+  # 2. MAIN SQS QUEUE & SUBSCRIPTION
+  # ==========================================
+  InventoryQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: "failedeventcheck"
+
+  InventoryQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref InventoryQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: "sns.amazonaws.com"
+            Action: "sqs:SendMessage"
+            Resource: !GetAtt InventoryQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Ref OperationsTopic
+
+  InventorySub:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref OperationsTopic
+      Protocol: "sqs"
+      Endpoint: !GetAtt InventoryQueue.Arn
+      RawMessageDelivery: true
+
+  # ==========================================
+  # 3. LAMBDA FUNCTION & EXECUTION ROLE
+  # ==========================================
+  InventoryLambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaSQSQueueExecutionRole
+
+  InventoryLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: "InventoryProcessor"
+      Handler: index.lambda_handler
+      Role: !GetAtt InventoryLambdaExecutionRole.Arn
+      Runtime: python3.13
+      Code:
+        ZipFile: |
+          import json
+
+          def lambda_handler(event, context):
+              print("Received event:", json.dumps(event))
+              raise Exception("Failure")
+
+  InventoryLambdaEventSourceMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt InventoryQueue.Arn
+      FunctionName: !Ref InventoryLambdaFunction
+      BatchSize: 5
+
+Outputs:
+  TopicArnOutput:
+    Description: Use this ARN to publish messages from SNS
+    Value: !Ref OperationsTopic
+  InventoryQueueArn:
+    Description: Main Queue ARN
+    Value: !GetAtt InventoryQueue.Arn

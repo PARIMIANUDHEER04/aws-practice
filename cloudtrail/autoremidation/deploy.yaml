@@ -1,0 +1,195 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  SAA-C03 Project 2: Real-Time Security Remediation Engine.
+  Detects public SSH (Port 22 from 0.0.0.0/0) authorized on EC2 Security Groups,
+  automatically revokes the rule via Lambda, and notifies security via SNS.
+
+Parameters:
+  NotificationEmail:
+    Type: String
+    Description: Email address to receive automated incident remediation alerts.
+    AllowedPattern: "^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$"
+    ConstraintDescription: Must be a valid email address.
+
+Resources:
+
+  # ------------------------------------------------------------
+  # 1. SNS Topic & Subscription for Incident Reporting
+  # ------------------------------------------------------------
+  RemediationSnsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: sg-remediation-alerts
+
+  RemediationSnsSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref RemediationSnsTopic
+      Protocol: email
+      Endpoint: !Ref NotificationEmail
+
+  # ------------------------------------------------------------
+  # 2. IAM Execution Role for Lambda (Least Privilege)
+  # ------------------------------------------------------------
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${AWS::StackName}-LambdaExecutionRole'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: 'sts:AssumeRole'
+      Policies:
+        - PolicyName: AutoRemediationPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: CloudWatchLogging
+                Effect: Allow
+                Action:
+                  - 'logs:CreateLogGroup'
+                  - 'logs:CreateLogStream'
+                  - 'logs:PutLogEvents'
+                Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/*'
+              - Sid: EC2SecurityGroupRemediation
+                Effect: Allow
+                Action:
+                  - 'ec2:DescribeSecurityGroups'
+                  - 'ec2:RevokeSecurityGroupIngress'
+                Resource: '*'
+              - Sid: PublishSnsAlerts
+                Effect: Allow
+                Action:
+                  - 'sns:Publish'
+                Resource: !Ref RemediationSnsTopic
+
+  # ------------------------------------------------------------
+  # 3. AWS Lambda Function (Auto-Remediation Code)
+  # ------------------------------------------------------------
+  AutoRemediateSgFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: auto-remediate-sg-ingress
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Runtime: python3.12
+      Timeout: 30
+      Environment:
+        Variables:
+          SNS_TOPIC_ARN: !Ref RemediationSnsTopic
+      Code:
+        ZipFile: |
+          import boto3
+          import os
+          import json
+
+          ec2 = boto3.client('ec2')
+          sns = boto3.client('sns')
+          SNS_TOPIC_ARN = os.environ['SNS_TOPIC_ARN']
+
+          def lambda_handler(event, context):
+              print("Received Event:", json.dumps(event))
+              
+              detail = event.get('detail', {})
+              request_params = detail.get('requestParameters', {})
+              group_id = request_params.get('groupId')
+              ip_permissions = request_params.get('ipPermissions', {}).get('items', [])
+              user_identity = detail.get('userIdentity', {}).get('arn', 'Unknown User')
+
+              if not group_id:
+                  print("No GroupId found in event payload. Exiting.")
+                  return
+
+              remediated = False
+              
+              for permission in ip_permissions:
+                  from_port = permission.get('fromPort')
+                  to_port = permission.get('toPort')
+                  ip_protocol = permission.get('ipProtocol')
+                  ip_ranges = permission.get('ipRanges', {}).get('items', [])
+
+                  for ip_range in ip_ranges:
+                      cidr = ip_range.get('cidrIp')
+                      if cidr == '0.0.0.0/0' and (from_port == 22 or ip_protocol == '-1'):
+                          print(f"CRITICAL: Unrestricted SSH/All-Traffic rule detected on {group_id}!")
+                          
+                          try:
+                              # Explicitly map CloudTrail camelCase keys to Boto3 PascalCase
+                              boto3_ip_permissions = [{
+                                  'IpProtocol': ip_protocol if ip_protocol else '-1',
+                                  'IpRanges': [{'CidrIp': cidr}]
+                              }]
+                              
+                              if from_port is not None:
+                                  boto3_ip_permissions[0]['FromPort'] = from_port
+                              if to_port is not None:
+                                  boto3_ip_permissions[0]['ToPort'] = to_port
+
+                              ec2.revoke_security_group_ingress(
+                                  GroupId=group_id,
+                                  IpPermissions=boto3_ip_permissions
+                              )
+                              remediated = True
+                              print(f"Successfully revoked ingress rule on {group_id}")
+                          except Exception as e:
+                              print(f"Error revoking ingress rule: {str(e)}")
+
+              if remediated:
+                  message = (
+                      f"🚨 AUTOMATED SECURITY REMEDIATION TRIGGERED 🚨\n\n"
+                      f"An unrestricted ingress rule was detected and automatically revoked.\n\n"
+                      f"Details:\n"
+                      f"Security Group ID: {group_id}\n"
+                      f"User Identity: {user_identity}\n"
+                      f"Action Taken: Security group rule has been removed automatically."
+                  )
+                  sns.publish(
+                      TopicArn=SNS_TOPIC_ARN,
+                      Subject=f"[REMEDIATED] Unrestricted SSH Rule Removed on {group_id}",
+                      Message=message
+                  )
+
+  # Grant EventBridge permission to invoke this Lambda function
+  LambdaInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref AutoRemediateSgFunction
+      Action: 'lambda:InvokeFunction'
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt EventBridgeSgRule.Arn
+
+  # ------------------------------------------------------------
+  # 4. EventBridge Rule (Detects AuthorizeSecurityGroupIngress)
+  # ------------------------------------------------------------
+  EventBridgeSgRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: detect-sg-ingress-change
+      Description: Triggers Lambda on security group ingress changes via CloudTrail API calls
+      EventBusName: default
+      State: ENABLED
+      EventPattern:
+        source:
+          - aws.ec2
+        detail-type:
+          - AWS API Call via CloudTrail
+        detail:
+          eventSource:
+            - ec2.amazonaws.com
+          eventName:
+            - AuthorizeSecurityGroupIngress
+      Targets:
+        - Arn: !GetAtt AutoRemediateSgFunction.Arn
+          Id: TargetLambdaRemediationFunction
+
+Outputs:
+  LambdaFunctionArn:
+    Description: ARN of the Auto-Remediation Lambda Function
+    Value: !GetAtt AutoRemediateSgFunction.Arn
+
+  SnsTopicArn:
+    Description: ARN of the SNS Remediation Alerts Topic
+    Value: !Ref RemediationSnsTopic
